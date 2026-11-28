@@ -505,7 +505,7 @@ def main():
         f"{len(drift)} distinct: {drift[:2]}",
     )
     for node in sorted(nodes, key=names.get):
-        own_file = text_of(node).count("Writing default configuration file")
+        own_file = text_of(node).count("Essentials: Writing default configuration file")
         check(
             f"{names[node]}: Essentials took the staged values, it wrote no Essentials.cfg of its own",
             not own_file,
