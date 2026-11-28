@@ -126,6 +126,10 @@ The `PluginConfig` defaults are applied by the dedicated server plugin, and the
 editor UI is rendered by Quasar from the generated schema. See the
 [documentation index](Docs/README.md) for a tab-by-tab overview.
 
+A standalone server keeps the settings in `Essentials.cfg` in its data folder. On a Quasar
+cluster the nodes take the values the cluster staged instead and never read that file, so
+change them in Quasar.
+
 ## Compatibility
 
 Use the `EnsureCode` attribute on Harmony patch methods to safely skip loading the plugin when patched game code changes after a Space Engineers update.
@@ -221,6 +225,9 @@ uv run python tests/session.py start
 ES_ATTACH=1 ES_KEEP=1 uv run pytest tests/test_cleanup.py
 uv run python tests/session.py stop
 ```
+
+`tests/managed` holds a separate check on a real Quasar cluster: staged settings off the
+defaults must not cost the nodes their admission. See [its README](tests/managed/README.md).
 
 ## Publishing
 
