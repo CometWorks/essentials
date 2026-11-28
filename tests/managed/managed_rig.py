@@ -400,19 +400,27 @@ def node_dirs():
     )
 
 
-def text_of(folder, pattern="*.log"):
+def text_of(folder, *patterns):
+    """The logs under folder, or the files matching patterns"""
     return "".join(
-        p.read_text(errors="replace") for p in folder.rglob(pattern) if p.is_file()
+        p.read_text(errors="replace")
+        for pattern in patterns or ("*.log",)
+        for p in folder.rglob(pattern)
+        if p.is_file()
     )
 
 
 def node_name(node):
-    """world-authority, local-node-0, ... from the node's Magnetar config, else its folder name."""
-    names = re.findall(
-        r"(world-authority|local-node-\d+)",
-        text_of(node / "config", "*.json") + text_of(node),
-    )
-    return max(set(names), key=names.count) if names else node.name[:8]
+    """world-authority, local-node-0, ...: the node's slot"""
+    return json.loads((node / "config/.quasar-config.json").read_text())["slotKey"]
+
+
+def essentials_build(node):
+    """The commit and sha256 of the Essentials build the node runs"""
+    folder = node / f"config/Local/{ESSENTIALS_ID}"
+    commit = re.search(r"<Commit>(\w+)", (folder / "source-metadata.xml").read_text())
+    digest = hashlib.sha256((folder / f"{ESSENTIALS_ID}.dll").read_bytes()).hexdigest()
+    return f"{commit[1][:7] if commit else '?'} sha256 {digest[:12]}"
 
 
 def main():
@@ -456,13 +464,8 @@ def main():
 
     nodes = node_dirs()
     names = {node: node_name(node) for node in nodes}
-    builds = {
-        hashlib.sha256(p.read_bytes()).hexdigest()[:12]
-        for p in runtime().glob("nodes/*/config/Local/*/Essentials.dll")
-    }
-    log(
-        f"nodes: {', '.join(sorted(names.values()))}; Essentials.dll sha256 {', '.join(sorted(builds))}"
-    )
+    builds = {essentials_build(node) for node in nodes}
+    log(f"nodes: {', '.join(sorted(names.values()))}; Essentials {', '.join(builds)}")
 
     staged = 0
     for node in nodes:
@@ -492,7 +495,7 @@ def main():
         "; ".join(seen),
     )
 
-    everything = text_of(runtime(), "*") if runtime() else ""
+    everything = text_of(runtime(), "*.log", "*.json") if runtime() else ""
     drift = sorted(
         set(re.findall(r"configuration_drift[^\"\\\n]{0,120}", everything + registry))
     )
@@ -501,7 +504,13 @@ def main():
         not drift,
         f"{len(drift)} distinct: {drift[:2]}",
     )
-    for node in nodes:
+    for node in sorted(nodes, key=names.get):
+        own_file = text_of(node).count("Writing default configuration file")
+        check(
+            f"{names[node]}: Essentials took the staged values, it wrote no Essentials.cfg of its own",
+            not own_file,
+            f"{own_file} times",
+        )
         started = text_of(node).count(STARTED)
         check(
             f"{names[node]}: Essentials started the auto command once",
