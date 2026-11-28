@@ -2,17 +2,23 @@ using System;
 using System.ComponentModel;
 using System.IO;
 using System.Threading;
-using System.Xml.Serialization;
+using PluginSdk.Config;
 using Shared.Logging;
 
 namespace Shared.Config;
 
-// Simple class that manages saving plugin configuration to disk using XML serialization.
-// Can automatically save on changes by implementing <see cref="T:System.ComponentModel.INotifyPropertyChanged" /> in the data class.
+// Loads and saves the plugin configuration through the PluginSdk's ConfigStorage, and saves it
+// again shortly after each change.
+//
+// On a managed cluster ConfigStorage returns the deployment's canonical values instead of the
+// file's, and a save only checks that the live values still match them. Reading the file there
+// would run the node on other values than the cluster approved, which the cluster reports as
+// configuration drift and answers by closing the node.
 /// <typeparam name="T">Data class type</typeparam>
 public class PersistentConfig<T> : IDisposable
-    where T : class, INotifyPropertyChanged, new()
+    where T : PluginSdk.Config.PluginConfig, new()
 {
+    private readonly IPluginLogger log;
     private T data;
     private Timer saveConfigTimer;
     private const int SaveDelay = 500;
@@ -34,8 +40,9 @@ public class PersistentConfig<T> : IDisposable
 
     ~PersistentConfig() => Dispose();
 
-    private PersistentConfig(string path, T data = null)
+    private PersistentConfig(IPluginLogger log, string path, T data)
     {
+        this.log = log;
         Path = path;
         Data = data;
     }
@@ -52,24 +59,23 @@ public class PersistentConfig<T> : IDisposable
 
     public static PersistentConfig<T> Load(IPluginLogger log, string path)
     {
+        // The cluster owns the values: there is no file to move aside or to write defaults into,
+        // and a failure must stop the plugin instead of running it on defaults.
+        if (ManagedPluginConfiguration.Required)
+            return new PersistentConfig<T>(log, path, ConfigStorage.LoadXml<T>(path));
+
+        T data;
         try
         {
-            if (File.Exists(path))
-            {
-                var xmlSerializer = new XmlSerializer(typeof(T));
-                using (var streamReader = File.OpenText(path))
-                    return new PersistentConfig<T>(
-                        path,
-                        (T)xmlSerializer.Deserialize(streamReader)
-                    );
-            }
+            // The defaults if there is no file
+            data = ConfigStorage.LoadXml<T>(path);
         }
         catch (Exception e)
         {
             log.Error(e, "Failed to load configuration file: {0}", path);
             try
             {
-                var timestamp = DateTime.Now.ToString("yyyyMMdd-hhmmss");
+                var timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
                 var corruptedPath = $"{path}.corrupted.{timestamp}.txt";
                 log.Info("Moving corrupted configuration file: {0} => {1}", path, corruptedPath);
                 File.Move(path, corruptedPath);
@@ -78,24 +84,34 @@ public class PersistentConfig<T> : IDisposable
             {
                 // Ignored
             }
+
+            data = new T();
         }
 
-        log.Info("Writing default configuration file: {0}", path);
-        var config = new PersistentConfig<T>(path, new T());
-        config.Save();
+        var config = new PersistentConfig<T>(log, path, data);
+        if (!File.Exists(path))
+        {
+            log.Info("Writing default configuration file: {0}", path);
+            config.Save();
+        }
+
         return config;
     }
 
-    private void Save(string path = null)
+    // Runs on a timer thread too, where an exception would end the server
+    private void Save()
     {
-        if (path == null)
-            path = Path;
-
-        // NOTE: There is a minimal chance of inconsistency here if the config data
-        // is changed concurrently, but it is negligible in practice. Also, it would be
-        // corrected by the next scheduled save operation after SaveDelay milliseconds.
-        using (var text = File.CreateText(path))
-            new XmlSerializer(typeof(T)).Serialize(text, Data);
+        try
+        {
+            // NOTE: There is a minimal chance of inconsistency here if the config data
+            // is changed concurrently, but it is negligible in practice. Also, it would be
+            // corrected by the next scheduled save operation after SaveDelay milliseconds.
+            ConfigStorage.SaveXml(Data, Path);
+        }
+        catch (Exception e)
+        {
+            log.Error(e, "Failed to save configuration file: {0}", Path);
+        }
     }
 
     public void Dispose()
