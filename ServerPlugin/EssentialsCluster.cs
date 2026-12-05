@@ -39,20 +39,20 @@ internal static class EssentialsCluster
     }
 
     private static readonly object StorageLock = new object();
-    private static SharedStore sharedStore;
+    private static string sharedDirectory;
     private static bool noSharedStorage;
 
     /// <summary>
-    /// Essentials' shared store (PluginSdk SharedStore), the same data on every node of every host;
-    /// null on a plain server, and null with <see cref="NoSharedStorage"/> set in a cluster that has
-    /// neither a storage service nor a shared directory. Its calls never block the caller.
+    /// Essentials' folder in the cluster's shared storage, the same on every node; null on a plain
+    /// server, and null with <see cref="NoSharedStorage"/> set in a cluster that has none. The first
+    /// call may create the folder, so call it off the game thread in a cluster.
     /// </summary>
-    public static SharedStore SharedStore()
+    public static string SharedDirectory()
     {
         if (!PluginCluster.IsClusterProcess)
             return null;
         lock (StorageLock)
-            return sharedStore ?? (noSharedStorage ? null : BindStorage());
+            return sharedDirectory ?? (noSharedStorage ? null : BindStorage());
     }
 
     /// <summary>A cluster process without shared storage: what lives there is off, not local</summary>
@@ -65,30 +65,50 @@ internal static class EssentialsCluster
         }
     }
 
+    /// <summary>The cluster announces its storage service: the shared data is not a directory here</summary>
+    public static bool StorageService =>
+        !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CLUSTER_STORAGE"));
+
+#if PLUGIN_SDK_1_2
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static SharedStore BindStorage()
+    public static PluginSdk.Storage.SharedStore SharedStore() =>
+        PluginStorage.GetSharedStore(PluginId);
+#else
+    private static bool warnedNoStore;
+
+    /// <summary>
+    /// A storage service on a Magnetar without the shared store. The main host's shared directory
+    /// would hold homes the other hosts can't see, so homes are off, as without shared storage.
+    /// </summary>
+    public static IHomeStore NoStoreForTheService()
     {
-        bool configured =
-            PluginStorage.Root != null
-            || !string.IsNullOrWhiteSpace(
-                Environment.GetEnvironmentVariable(PluginStorage.StorageServiceVariable)
+        if (!warnedNoStore)
+            Plugin.Instance?.Log.Warning(
+                "This cluster has a storage service, which needs Magnetar 2.4.3.13 or later: homes are off"
             );
+        warnedNoStore = true;
+        return null;
+    }
+#endif
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static string BindStorage()
+    {
         try
         {
-            if (configured)
-                return sharedStore = PluginStorage.GetSharedStore(PluginId);
-            Plugin.Instance?.Log.Warning("No cluster shared storage: homes are off");
+            sharedDirectory = PluginStorage.GetSharedDirectory(PluginId);
         }
         catch (Exception ex) when (ex is InvalidOperationException || ex is ArgumentException)
         {
+            // A per-node copy would split the players' homes between the nodes
+            noSharedStorage = true;
             Plugin.Instance?.Log.Warning(
                 "No cluster shared storage ({0}): homes are off",
                 ex.Message
             );
         }
-        // A per-node copy would split the players' homes between the nodes
-        noSharedStorage = true;
-        return null;
+
+        return sharedDirectory;
     }
 
     /// <summary>

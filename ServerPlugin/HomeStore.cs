@@ -2,10 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using System.Xml.Serialization;
 using PluginSdk.Clustering;
-using PluginSdk.Storage;
 using Sandbox.ModAPI;
 using VRage.FileSystem;
 using VRageMath;
@@ -14,9 +14,9 @@ namespace ServerPlugin;
 
 // Homes by Steam id, through an IHomeStore. A plain server keeps them all in one file of its own.
 // On a cluster a player's homes go wherever the player goes: one record per player in the
-// cluster's shared store, read on every use. A call there takes a round trip to the main host from
-// a far node, so on a cluster the records are read and written on a worker and the answer comes
-// back on the game thread (SE-2279, SE-2282).
+// cluster's shared storage, read on every use. That storage can be a network mount, where a file
+// call takes round trips and a link loss blocks it until the mount times out, so on a cluster the
+// records are read and written on a worker and the answer comes back on the game thread (SE-2279).
 // A cluster without shared storage has no homes.
 internal static class HomeStore
 {
@@ -28,15 +28,23 @@ internal static class HomeStore
 
     private static IHomeStore store;
 
-    // The store, or null in a cluster without shared storage
+    // The store, or null in a cluster without shared storage; may create the shared folder
     private static IHomeStore Store()
     {
         if (store != null)
             return store;
         if (!PluginCluster.IsClusterProcess)
             return store = new LocalHomeStore();
-        return EssentialsCluster.SharedStore() is SharedStore shared
-            ? store = new SharedHomeStore(shared)
+        // A cluster on several hosts has a storage service, reached through the Plugin SDK's shared
+        // store (contract 1.2). A cluster without it keeps the shared directory, as before.
+        if (EssentialsCluster.StorageService)
+#if PLUGIN_SDK_1_2
+            return store = ServiceHomeStore.Create();
+#else
+            return EssentialsCluster.NoStoreForTheService();
+#endif
+        return EssentialsCluster.SharedDirectory() is string shared
+            ? store = new SharedHomeStore(System.IO.Path.Combine(shared, "homes"))
             : null;
     }
 
@@ -209,7 +217,7 @@ internal static class HomeStore
 
 /// <summary>
 /// Where Essentials keeps homes, one record per player. Called on a worker in a cluster, in place on
-/// a plain server.
+/// a plain server. The files are the first backends; a storage service is another one.
 /// </summary>
 internal interface IHomeStore
 {
@@ -221,48 +229,67 @@ internal interface IHomeStore
 }
 
 /// <summary>
-/// homes/steamid.xml in the cluster's shared store (PluginSdk SharedStore): the same record on every
-/// node of every host through the cluster's storage service, or a file in the shared directory of a
-/// cluster on one host. A replace is a compare-and-set on the store's version. Each call costs a far
-/// node one round trip, and an unreachable storage throws instead of blocking.
+/// homes/steamid.xml in the cluster's shared storage. The version is a hash of the file. A player
+/// is on one node at a time, so the compare and the write take no lock: two writes of the same
+/// player's homes at the same moment can still lose one.
 /// </summary>
 internal sealed class SharedHomeStore : IHomeStore
 {
     private static readonly XmlSerializer Serializer = new XmlSerializer(typeof(HomePlayerRecord));
-    private readonly SharedStore store;
+    private readonly string folder;
 
-    public SharedHomeStore(SharedStore store) => this.store = store;
+    public SharedHomeStore(string folder) => this.folder = folder;
 
-    private static string KeyOf(ulong steamId) => "homes/" + steamId + ".xml";
+    private string PathOf(ulong steamId) => System.IO.Path.Combine(folder, steamId + ".xml");
 
-    public async Task<(HomePlayerRecord Record, string Version)> Read(ulong steamId)
+    private static byte[] Bytes(string path)
     {
-        var read = await store.GetAsync(KeyOf(steamId)).ConfigureAwait(false);
-        if (read.Code == StoreCode.NotFound)
-            return (null, null);
-        if (!read.Ok)
-            throw new IOException($"Homes storage is not reachable ({read.Code})");
-        var player = (HomePlayerRecord)Serializer.Deserialize(new MemoryStream(read.Data));
-        player.Homes ??= new List<HomeLocation>();
-        return (player, read.Version);
+        try
+        {
+            return File.ReadAllBytes(path);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
     }
 
-    public async Task<bool> Replace(HomePlayerRecord record, string version)
+    private static string Hash(byte[] bytes) =>
+        bytes == null ? null : Convert.ToHexString(SHA256.HashData(bytes));
+
+    public Task<(HomePlayerRecord Record, string Version)> Read(ulong steamId)
     {
-        byte[] data;
-        using (var buffer = new MemoryStream())
+        byte[] bytes = Bytes(PathOf(steamId));
+        if (bytes == null)
+            return Task.FromResult<(HomePlayerRecord, string)>((null, null));
+        var player = (HomePlayerRecord)Serializer.Deserialize(new MemoryStream(bytes));
+        player.Homes ??= new List<HomeLocation>();
+        return Task.FromResult((player, Hash(bytes)));
+    }
+
+    public Task<bool> Replace(HomePlayerRecord record, string version)
+    {
+        string path = PathOf(record.SteamId);
+        if (Hash(Bytes(path)) != version)
+            return Task.FromResult(false);
+        // Written under a temporary name and renamed into place: a node reading it never sees half a file
+        Directory.CreateDirectory(folder);
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
         {
-            Serializer.Serialize(buffer, record);
-            data = buffer.ToArray();
+            using (Stream stream = File.Create(temporary))
+                Serializer.Serialize(stream, record);
+            if (File.Exists(path))
+                File.Replace(temporary, path, null);
+            else
+                File.Move(temporary, path);
         }
-        var put = await store
-            .PutAsync(KeyOf(record.SteamId), data, StoreCondition.IfVersion(version))
-            .ConfigureAwait(false);
-        if (put.Code == StoreCode.Conflict)
-            return false;
-        if (!put.Ok)
-            throw new IOException($"Homes storage is not reachable ({put.Code})");
-        return true;
+        finally
+        {
+            if (File.Exists(temporary))
+                File.Delete(temporary);
+        }
+        return Task.FromResult(true);
     }
 }
 
