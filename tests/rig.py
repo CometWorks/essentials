@@ -270,6 +270,8 @@ class Server:
         self.probe_cfg = self.data / "EssentialsProbe.cfg"
         self.dedicated_cfg = self.data / "SpaceEngineers-Dedicated.cfg"
         self.homes = self.data / "Essentials.Homes.xml"
+        # Extra environment of the server process, e.g. to start it as a cluster node
+        self.env: dict[str, str] = {}
         self.exports = self.data / "Essentials" / "ExportedGrids"
 
     def prepare(self, admins) -> None:
@@ -359,7 +361,7 @@ class Server:
             MAGNETAR,
             self.log,
             self.pid_file,
-            {"SE_DIRECT_TRANSPORT": "1"},
+            {"SE_DIRECT_TRANSPORT": "1", **self.env},
         )
         self.wait_ready(0, timeout)
 
