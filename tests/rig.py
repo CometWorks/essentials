@@ -278,17 +278,9 @@ class Server:
         # tests switch between this repository and a checkout of the released version.
         self.plugin_repo = REPO
 
-    def prepare(self, admins) -> None:
-        """Magnetar's config and the dedicated config. The world is written
-        separately, see world.prepare."""
-        if not (self.config / "Sources").exists():
-            # The install's plugin sources, hub cache and compiled hub plugins
-            self.config.mkdir(parents=True, exist_ok=True)
-            template = MAGNETAR / "Magnetar"
-            shutil.copytree(template / "Sources", self.config / "Sources")
-            shutil.copy(template / "config.xml", self.config / "config.xml")
-            if (template / "GitHub").exists():
-                shutil.copytree(template / "GitHub", self.config / "GitHub")
+    def write_sources(self) -> dict:
+        """The loader's dev folders, with the Essentials checkout in plugin_repo.
+        Returns the extra ones of ES_SERVER_DEV_FOLDERS."""
         sources = {
             "essentials": (self.plugin_repo, "Essentials.xml"),
             "essentials-probe": (
@@ -300,6 +292,20 @@ class Server:
         extra = dev_folders("ES_SERVER_DEV_FOLDERS")
         sources.update(extra)
         write_sources(self.config / "Sources" / "sources.xml", sources)
+        return extra
+
+    def prepare(self, admins) -> None:
+        """Magnetar's config and the dedicated config. The world is written
+        separately, see world.prepare."""
+        if not (self.config / "Sources").exists():
+            # The install's plugin sources, hub cache and compiled hub plugins
+            self.config.mkdir(parents=True, exist_ok=True)
+            template = MAGNETAR / "Magnetar"
+            shutil.copytree(template / "Sources", self.config / "Sources")
+            shutil.copy(template / "config.xml", self.config / "config.xml")
+            if (template / "GitHub").exists():
+                shutil.copytree(template / "GitHub", self.config / "GitHub")
+        extra = self.write_sources()
         (self.config / "Profiles").mkdir(exist_ok=True)
         (self.config / "Profiles" / "Current.xml").write_text(
             profile_xml(["direct-transport", ESSENTIALS_ID, PROBE_ID, *extra]),
