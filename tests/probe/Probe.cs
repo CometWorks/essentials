@@ -149,7 +149,7 @@ public sealed class ProbeCommands : CommandModule
         }
 
         // The homes are cached; the file goes too
-        EssType("ServerPlugin.HomeStore").GetField("data", Any).SetValue(null, null);
+        EssType("ServerPlugin.HomeStore").GetField("store", Any).SetValue(null, null);
         File.Delete(Path.Combine(MyFileSystem.UserDataPath, "Essentials.Homes.xml"));
 
         object executor = Get(Plugin, "AutoCommands");
