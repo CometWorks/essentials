@@ -94,6 +94,7 @@ def test_standalone_homes_of_the_released_version():
     session.stop_all()
     SERVER.env = {}
     session.prepare()
+    shutil.rmtree(SHARED, ignore_errors=True)
     SERVER.homes.unlink(missing_ok=True)
     upgrade_and_downgrade(lambda: [SERVER.homes])
     assert not SHARED.exists() or not list(SHARED.glob("plugins/*/homes/*"))
