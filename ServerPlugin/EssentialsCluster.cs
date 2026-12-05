@@ -39,20 +39,20 @@ internal static class EssentialsCluster
     }
 
     private static readonly object StorageLock = new object();
-    private static string sharedDirectory;
+    private static SharedStore sharedStore;
     private static bool noSharedStorage;
 
     /// <summary>
-    /// Essentials' folder in the cluster's shared storage, the same on every node; null on a plain
-    /// server, and null with <see cref="NoSharedStorage"/> set in a cluster that has none. The first
-    /// call may create the folder, so call it off the game thread in a cluster.
+    /// Essentials' shared store (PluginSdk SharedStore), the same data on every node of every host;
+    /// null on a plain server, and null with <see cref="NoSharedStorage"/> set in a cluster that has
+    /// neither a storage service nor a shared directory. Its calls never block the caller.
     /// </summary>
-    public static string SharedDirectory()
+    public static SharedStore SharedStore()
     {
         if (!PluginCluster.IsClusterProcess)
             return null;
         lock (StorageLock)
-            return sharedDirectory ?? (noSharedStorage ? null : BindStorage());
+            return sharedStore ?? (noSharedStorage ? null : BindStorage());
     }
 
     /// <summary>A cluster process without shared storage: what lives there is off, not local</summary>
@@ -66,23 +66,29 @@ internal static class EssentialsCluster
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static string BindStorage()
+    private static SharedStore BindStorage()
     {
+        bool configured =
+            PluginStorage.Root != null
+            || !string.IsNullOrWhiteSpace(
+                Environment.GetEnvironmentVariable(PluginStorage.StorageServiceVariable)
+            );
         try
         {
-            sharedDirectory = PluginStorage.GetSharedDirectory(PluginId);
+            if (configured)
+                return sharedStore = PluginStorage.GetSharedStore(PluginId);
+            Plugin.Instance?.Log.Warning("No cluster shared storage: homes are off");
         }
         catch (Exception ex) when (ex is InvalidOperationException || ex is ArgumentException)
         {
-            // A per-node copy would split the players' homes between the nodes
-            noSharedStorage = true;
             Plugin.Instance?.Log.Warning(
                 "No cluster shared storage ({0}): homes are off",
                 ex.Message
             );
         }
-
-        return sharedDirectory;
+        // A per-node copy would split the players' homes between the nodes
+        noSharedStorage = true;
+        return null;
     }
 
     /// <summary>
