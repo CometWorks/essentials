@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using PluginSdk.Commands;
 using Sandbox.Game;
@@ -10,6 +11,13 @@ namespace ServerPlugin.Commands;
 
 public sealed partial class EssentialsModule
 {
+    // A reply that comes later, from a callback on the game thread
+    private Action<string> Replier()
+    {
+        var context = Context;
+        return text => context.Respond(text);
+    }
+
     [Command("home add", "Save your current position as a home.")]
     [Permission(MyPromoteLevel.None)]
     public string HomeAdd(string homeName)
@@ -21,15 +29,15 @@ public sealed partial class EssentialsModule
             return error;
 
         int maxHomes = Plugin.Instance?.PluginConfig?.MaxHomesPerPlayer ?? 3;
-        return HomeStore.TryAdd(
+        var reply = Replier();
+        HomeStore.Add(
             Context.Caller.SteamId,
             homeName,
             player.GetPosition(),
             maxHomes,
-            out error
-        )
-            ? "Home successfully added."
-            : error;
+            why => reply(why ?? "Home successfully added.")
+        );
+        return null;
     }
 
     [Command("home del", "Delete a saved home.")]
@@ -42,9 +50,21 @@ public sealed partial class EssentialsModule
         if (Context.Caller.IsConsole || Context.Caller.SteamId == 0)
             return "Only players can use homes.";
 
-        return HomeStore.TryRemove(Context.Caller.SteamId, homeName)
-            ? "Home successfully removed."
-            : "The stated home does not exist.";
+        var reply = Replier();
+        HomeStore.Remove(
+            Context.Caller.SteamId,
+            homeName,
+            (removed, why) =>
+                reply(
+                    why
+                        ?? (
+                            removed
+                                ? "Home successfully removed."
+                                : "The stated home does not exist."
+                        )
+                )
+        );
+        return null;
     }
 
     [Command("home list", "List your saved homes.")]
@@ -57,10 +77,20 @@ public sealed partial class EssentialsModule
         if (Context.Caller.IsConsole || Context.Caller.SteamId == 0)
             return "Only players can use homes.";
 
-        IReadOnlyList<string> homes = HomeStore.List(Context.Caller.SteamId);
-        return homes.Count == 0
-            ? "You do not have any homes."
-            : "List of homes: " + string.Join(", ", homes);
+        var reply = Replier();
+        HomeStore.List(
+            Context.Caller.SteamId,
+            (homes, why) =>
+                reply(
+                    why
+                        ?? (
+                            homes.Count == 0
+                                ? "You do not have any homes."
+                                : "List of homes: " + string.Join(", ", homes)
+                        )
+                )
+        );
+        return null;
     }
 
     [Command("home goto", "Teleport to a saved home.")]
@@ -73,19 +103,45 @@ public sealed partial class EssentialsModule
         if (!TryGetCallerPlayerForHomes(out MyPlayer player, out string error))
             return error;
 
-        if (
-            player.Controller?.ControlledEntity is MyCockpit
-            || player.Character?.UsingEntity is MyCockpit
-        )
+        if (InSeat(player))
             return "You cannot use !ess home while in control of a grid.";
 
-        if (!HomeStore.TryGet(Context.Caller.SteamId, homeName, out Vector3D targetPosition))
-            return "The stated home does not exist.";
-
-        MyVisualScriptLogicProvider.SetPlayersPosition(Context.Caller.IdentityId, targetPosition);
-        player.Character?.Physics?.ClearSpeed();
-        return $"Teleported to '{homeName}'.";
+        var reply = Replier();
+        var steamId = Context.Caller.SteamId;
+        var identityId = Context.Caller.IdentityId;
+        HomeStore.Get(
+            steamId,
+            homeName,
+            (position, why) =>
+            {
+                if (why != null || position == null)
+                {
+                    reply(why ?? "The stated home does not exist.");
+                    return;
+                }
+                // The player may have moved on while the home was read
+                player = Utilities.GetPlayerByIdentityId(identityId);
+                if (player?.Character == null)
+                {
+                    reply("You need to spawn into a character first.");
+                    return;
+                }
+                if (InSeat(player))
+                {
+                    reply("You cannot use !ess home while in control of a grid.");
+                    return;
+                }
+                MyVisualScriptLogicProvider.SetPlayersPosition(identityId, position.Value);
+                player.Character?.Physics?.ClearSpeed();
+                reply($"Teleported to '{homeName}'.");
+            }
+        );
+        return null;
     }
+
+    private static bool InSeat(MyPlayer player) =>
+        player.Controller?.ControlledEntity is MyCockpit
+        || player.Character?.UsingEntity is MyCockpit;
 
     [Command("info list", "List configured info commands.")]
     [Permission(MyPromoteLevel.None)]

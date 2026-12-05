@@ -228,3 +228,5 @@ def pytest_collection_modifyitems(items):
     instead of waiting at the end"""
     slow = ("test_lifecycle", "test_joining")
     items.sort(key=lambda item: item.module.__name__ not in slow)
+    # These restart the server as a cluster node, so they run after everything else
+    items.sort(key=lambda item: item.module.__name__ == "test_homes_cluster")

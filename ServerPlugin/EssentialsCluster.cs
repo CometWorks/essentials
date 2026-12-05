@@ -38,18 +38,31 @@ internal static class EssentialsCluster
         return client;
     }
 
+    private static readonly object StorageLock = new object();
     private static string sharedDirectory;
+    private static bool noSharedStorage;
 
     /// <summary>
     /// Essentials' folder in the cluster's shared storage, the same on every node; null on a plain
-    /// server, or when the cluster has none (the callers then keep their local files).
+    /// server, and null with <see cref="NoSharedStorage"/> set in a cluster that has none. The first
+    /// call may create the folder, so call it off the game thread in a cluster.
     /// </summary>
     public static string SharedDirectory()
     {
-        if (sharedDirectory != null || !PluginCluster.IsClusterProcess)
-            return sharedDirectory;
+        if (!PluginCluster.IsClusterProcess)
+            return null;
+        lock (StorageLock)
+            return sharedDirectory ?? (noSharedStorage ? null : BindStorage());
+    }
 
-        return BindStorage();
+    /// <summary>A cluster process without shared storage: what lives there is off, not local</summary>
+    public static bool NoSharedStorage
+    {
+        get
+        {
+            lock (StorageLock)
+                return noSharedStorage;
+        }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -61,7 +74,12 @@ internal static class EssentialsCluster
         }
         catch (Exception ex) when (ex is InvalidOperationException || ex is ArgumentException)
         {
-            // Another plugin id, or a cluster without shared storage
+            // A per-node copy would split the players' homes between the nodes
+            noSharedStorage = true;
+            Plugin.Instance?.Log.Warning(
+                "No cluster shared storage ({0}): homes are off",
+                ex.Message
+            );
         }
 
         return sharedDirectory;
