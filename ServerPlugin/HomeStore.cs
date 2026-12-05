@@ -2,174 +2,301 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Threading.Tasks;
 using System.Xml.Serialization;
+using PluginSdk.Clustering;
+using Sandbox.ModAPI;
 using VRage.FileSystem;
 using VRageMath;
 
 namespace ServerPlugin;
 
-// Homes by Steam id. A plain server keeps them all in one file of its own. On a cluster a
-// player's homes go wherever the player goes: one file per player in the cluster's shared
-// storage, read on every use. A player is on one node at a time, so each file has one writer.
+// Homes by Steam id, through an IHomeStore. A plain server keeps them all in one file of its own.
+// On a cluster a player's homes go wherever the player goes: one record per player in the
+// cluster's shared storage, read on every use. That storage can be a network mount, where a file
+// call takes round trips and a link loss blocks it until the mount times out, so on a cluster the
+// records are read and written on a worker and the answer comes back on the game thread (SE-2279).
+// A cluster without shared storage has no homes.
 internal static class HomeStore
 {
-    private static readonly object Sync = new object();
-    private static HomeStoreData data;
+    public const string NoStorage =
+        "Homes need the cluster's shared storage, which this server doesn't have.";
 
-    private static string Path =>
-        System.IO.Path.Combine(MyFileSystem.UserDataPath, "Essentials.Homes.xml");
+    // Retries of a write that lost a race with another process writing the same record
+    private const int Attempts = 5;
 
-    // Null on a plain server
-    private static string SharedDirectory =>
-        EssentialsCluster.SharedDirectory() is string shared
-            ? System.IO.Path.Combine(shared, "homes")
+    private static IHomeStore store;
+
+    // The store, or null in a cluster without shared storage; may create the shared folder
+    private static IHomeStore Store()
+    {
+        if (store != null)
+            return store;
+        if (!PluginCluster.IsClusterProcess)
+            return store = new LocalHomeStore();
+        return EssentialsCluster.SharedDirectory() is string shared
+            ? store = new SharedHomeStore(System.IO.Path.Combine(shared, "homes"))
             : null;
+    }
 
-    public static bool TryAdd(
+    // Runs work on a worker in a cluster and in place on a plain server, then then on the game
+    // thread. Work gets the store, null in a cluster without shared storage.
+    private static void Io<T>(Func<IHomeStore, Task<T>> work, Action<T, string> then)
+    {
+        Task<T> task;
+        if (!PluginCluster.IsClusterProcess)
+        {
+            try
+            {
+                task = work(Store());
+            }
+            catch (Exception exception)
+            {
+                task = Task.FromException<T>(exception);
+            }
+        }
+        else
+            task = Task.Run(() => Store() is IHomeStore shared ? work(shared) : null);
+
+        if (task.IsCompleted)
+            Deliver(task, then);
+        else
+            task.ContinueWith(done =>
+                MyAPIGateway.Utilities.InvokeOnGameThread(() => Deliver(done, then))
+            );
+    }
+
+    private static void Deliver<T>(Task<T> task, Action<T, string> then)
+    {
+        if (task.Status == TaskStatus.RanToCompletion)
+        {
+            then(task.Result, EssentialsCluster.NoSharedStorage ? NoStorage : null);
+            return;
+        }
+        if (EssentialsCluster.NoSharedStorage)
+        {
+            then(default, NoStorage);
+            return;
+        }
+        Plugin.Instance?.Log.Warning(task.Exception?.GetBaseException(), "Homes storage failed");
+        then(default, "Homes are not available right now, try again in a moment.");
+    }
+
+    // Reads the player's record, changes it and writes it back over the version it read. The
+    // change returns null to write, or why not; Changed's text is the answer.
+    private static async Task<string> Change(
+        IHomeStore homes,
+        ulong steamId,
+        Func<HomePlayerRecord, string> change
+    )
+    {
+        for (int attempt = 0; attempt < Attempts; attempt++)
+        {
+            var (record, version) = await homes.Read(steamId);
+            record ??= new HomePlayerRecord { SteamId = steamId };
+            string why = change(record);
+            if (why != null)
+                return why;
+            if (await homes.Replace(record, version))
+                return null;
+        }
+        return "Homes are busy, try again in a moment.";
+    }
+
+    /// <summary>Adds a home; done gets null, or why not, on the game thread</summary>
+    public static void Add(
         ulong steamId,
         string name,
         Vector3D position,
         int maxHomes,
-        out string error
+        Action<string> done
     )
     {
-        error = null;
         name = NormalizeName(name);
         if (string.IsNullOrWhiteSpace(name))
         {
-            error = "Usage: !ess home add <name>";
-            return false;
+            done("Usage: !ess home add <name>");
+            return;
         }
 
-        lock (Sync)
-        {
-            HomePlayerRecord player = GetOrCreatePlayer(steamId);
-            if (player.Homes.Any(home => SameHomeName(home.Name, name)))
-            {
-                error = $"Home '{name}' already exists.";
-                return false;
-            }
-
-            if (maxHomes >= 0 && player.Homes.Count >= maxHomes)
-            {
-                error = $"You have the maximum amount of homes ({maxHomes}).";
-                return false;
-            }
-
-            player.Homes.Add(
-                new HomeLocation
-                {
-                    Name = name,
-                    X = position.X,
-                    Y = position.Y,
-                    Z = position.Z,
-                }
-            );
-
-            Save(player);
-            return true;
-        }
+        Io(
+            homes =>
+                Change(
+                    homes,
+                    steamId,
+                    player =>
+                    {
+                        if (player.Homes.Any(home => SameHomeName(home.Name, name)))
+                            return $"Home '{name}' already exists.";
+                        if (maxHomes >= 0 && player.Homes.Count >= maxHomes)
+                            return $"You have the maximum amount of homes ({maxHomes}).";
+                        player.Homes.Add(
+                            new HomeLocation
+                            {
+                                Name = name,
+                                X = position.X,
+                                Y = position.Y,
+                                Z = position.Z,
+                            }
+                        );
+                        return null;
+                    }
+                ),
+            (error, unavailable) => done(unavailable ?? error)
+        );
     }
 
-    public static bool TryRemove(ulong steamId, string name)
+    private const string Missing = "The stated home does not exist.";
+
+    /// <summary>Removes a home; done gets whether it was there, or why not, on the game thread</summary>
+    public static void Remove(ulong steamId, string name, Action<bool, string> done)
     {
         name = NormalizeName(name);
-        lock (Sync)
-        {
-            HomePlayerRecord player = FindPlayer(steamId);
-            if (player == null)
-                return false;
-
-            HomeLocation home = player.Homes.FirstOrDefault(candidate =>
-                SameHomeName(candidate.Name, name)
-            );
-            if (home == null)
-                return false;
-
-            player.Homes.Remove(home);
-            Save(player);
-            return true;
-        }
+        Io(
+            homes =>
+                Change(
+                    homes,
+                    steamId,
+                    player =>
+                        player.Homes.RemoveAll(home => SameHomeName(home.Name, name)) > 0
+                            ? null
+                            : Missing
+                ),
+            (error, unavailable) =>
+                done(
+                    error == null && unavailable == null,
+                    unavailable ?? (error == Missing ? null : error)
+                )
+        );
     }
 
-    public static IReadOnlyList<string> List(ulong steamId)
+    /// <summary>The player's home names, sorted, or why not, on the game thread</summary>
+    public static void List(ulong steamId, Action<IReadOnlyList<string>, string> done)
     {
-        lock (Sync)
-        {
-            HomePlayerRecord player = FindPlayer(steamId);
-            return player?.Homes.Select(home => home.Name).OrderBy(name => name).ToList()
-                ?? new List<string>();
-        }
+        Io(
+            async homes =>
+                (await homes.Read(steamId))
+                    .Record?.Homes.Select(home => home.Name)
+                    .OrderBy(name => name)
+                    .ToList()
+                ?? new List<string>(),
+            (names, unavailable) => done(names ?? new List<string>(), unavailable)
+        );
     }
 
-    public static bool TryGet(ulong steamId, string name, out Vector3D position)
+    /// <summary>Where a home is, null when there is no such home, or why not, on the game thread</summary>
+    public static void Get(ulong steamId, string name, Action<Vector3D?, string> done)
     {
         name = NormalizeName(name);
-        lock (Sync)
-        {
-            HomeLocation home = FindPlayer(steamId)
-                ?.Homes.FirstOrDefault(candidate => SameHomeName(candidate.Name, name));
-            if (home != null)
+        Io(
+            async homes =>
             {
-                position = new Vector3D(home.X, home.Y, home.Z);
-                return true;
-            }
-        }
-
-        position = default;
-        return false;
+                var home = (await homes.Read(steamId)).Record?.Homes.FirstOrDefault(candidate =>
+                    SameHomeName(candidate.Name, name)
+                );
+                return home == null ? (Vector3D?)null : new Vector3D(home.X, home.Y, home.Z);
+            },
+            done
+        );
     }
 
-    private static HomePlayerRecord GetOrCreatePlayer(ulong steamId)
+    private static string NormalizeName(string name) => name?.Trim();
+
+    private static bool SameHomeName(string left, string right) =>
+        string.Equals(left, right, StringComparison.InvariantCultureIgnoreCase);
+}
+
+/// <summary>
+/// Where Essentials keeps homes, one record per player. Called on a worker in a cluster, in place on
+/// a plain server. The files are the first backends; a storage service is another one.
+/// </summary>
+internal interface IHomeStore
+{
+    /// <summary>The player's record, null when there is none, and its version</summary>
+    Task<(HomePlayerRecord Record, string Version)> Read(ulong steamId);
+
+    /// <summary>Writes the record if the stored one still has this version; false when it changed</summary>
+    Task<bool> Replace(HomePlayerRecord record, string version);
+}
+
+/// <summary>
+/// homes/steamid.xml in the cluster's shared storage. The version is a hash of the file. A player
+/// is on one node at a time, so the compare and the write take no lock: two writes of the same
+/// player's homes at the same moment can still lose one.
+/// </summary>
+internal sealed class SharedHomeStore : IHomeStore
+{
+    private static readonly XmlSerializer Serializer = new XmlSerializer(typeof(HomePlayerRecord));
+    private readonly string folder;
+
+    public SharedHomeStore(string folder) => this.folder = folder;
+
+    private string PathOf(ulong steamId) => System.IO.Path.Combine(folder, steamId + ".xml");
+
+    private static byte[] Bytes(string path)
     {
-        HomePlayerRecord player = FindPlayer(steamId);
-        if (player != null)
-            return player;
-
-        player = new HomePlayerRecord { SteamId = steamId };
-        if (SharedDirectory == null)
-            data.Players.Add(player);
-        return player;
-    }
-
-    private static HomePlayerRecord FindPlayer(ulong steamId)
-    {
-        if (SharedDirectory is string shared)
-            return LoadShared(shared, steamId);
-
-        EnsureLoaded();
-        return data.Players.FirstOrDefault(player => player.SteamId == steamId);
-    }
-
-    private static string SharedPath(string shared, ulong steamId) =>
-        System.IO.Path.Combine(shared, steamId + ".xml");
-
-    private static HomePlayerRecord LoadShared(string shared, ulong steamId)
-    {
-        string path = SharedPath(shared, steamId);
         try
         {
-            if (!File.Exists(path))
-                return null;
-
-            XmlSerializer serializer = new XmlSerializer(typeof(HomePlayerRecord));
-            using Stream stream = File.OpenRead(path);
-            HomePlayerRecord player = (HomePlayerRecord)serializer.Deserialize(stream);
-            player.Homes ??= new List<HomeLocation>();
-            return player;
+            return File.ReadAllBytes(path);
         }
-        catch (Exception ex)
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
-            Plugin.Instance?.Log.Warning(ex, "Failed to load homes: {0}", path);
             return null;
         }
     }
 
-    private static void EnsureLoaded()
+    private static string Hash(byte[] bytes) =>
+        bytes == null ? null : Convert.ToHexString(SHA256.HashData(bytes));
+
+    public Task<(HomePlayerRecord Record, string Version)> Read(ulong steamId)
+    {
+        byte[] bytes = Bytes(PathOf(steamId));
+        if (bytes == null)
+            return Task.FromResult<(HomePlayerRecord, string)>((null, null));
+        var player = (HomePlayerRecord)Serializer.Deserialize(new MemoryStream(bytes));
+        player.Homes ??= new List<HomeLocation>();
+        return Task.FromResult((player, Hash(bytes)));
+    }
+
+    public Task<bool> Replace(HomePlayerRecord record, string version)
+    {
+        string path = PathOf(record.SteamId);
+        if (Hash(Bytes(path)) != version)
+            return Task.FromResult(false);
+        // Written under a temporary name and renamed into place: a node reading it never sees half a file
+        Directory.CreateDirectory(folder);
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (Stream stream = File.Create(temporary))
+                Serializer.Serialize(stream, record);
+            if (File.Exists(path))
+                File.Replace(temporary, path, null);
+            else
+                File.Move(temporary, path);
+        }
+        finally
+        {
+            if (File.Exists(temporary))
+                File.Delete(temporary);
+        }
+        return Task.FromResult(true);
+    }
+}
+
+/// <summary>A plain server's homes: one file of all players, kept in memory; game thread only</summary>
+internal sealed class LocalHomeStore : IHomeStore
+{
+    private HomeStoreData data;
+
+    private static string Path =>
+        System.IO.Path.Combine(MyFileSystem.UserDataPath, "Essentials.Homes.xml");
+
+    private HomeStoreData Data()
     {
         if (data != null)
-            return;
-
+            return data;
         try
         {
             if (File.Exists(Path))
@@ -180,7 +307,7 @@ internal static class HomeStore
                 data.Players ??= new List<HomePlayerRecord>();
                 foreach (HomePlayerRecord player in data.Players)
                     player.Homes ??= new List<HomeLocation>();
-                return;
+                return data;
             }
         }
         catch (Exception ex)
@@ -188,46 +315,23 @@ internal static class HomeStore
             Plugin.Instance?.Log.Warning(ex, "Failed to load home store: {0}", Path);
         }
 
-        data = new HomeStoreData();
+        return data = new HomeStoreData();
     }
 
-    private static void Save(HomePlayerRecord player)
+    // One process and one thread: the records are the version
+    public Task<(HomePlayerRecord Record, string Version)> Read(ulong steamId) =>
+        Task.FromResult<(HomePlayerRecord, string)>(
+            (Data().Players.FirstOrDefault(player => player.SteamId == steamId), null)
+        );
+
+    public Task<bool> Replace(HomePlayerRecord record, string version)
     {
-        if (SharedDirectory is string shared)
-            SaveShared(shared, player);
+        var players = Data().Players;
+        int index = players.FindIndex(player => player.SteamId == record.SteamId);
+        if (index < 0)
+            players.Add(record);
         else
-            Save();
-    }
-
-    // Written under a temporary name and renamed into place: a node reading it never sees half a file
-    private static void SaveShared(string shared, HomePlayerRecord player)
-    {
-        string path = SharedPath(shared, player.SteamId);
-        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            Directory.CreateDirectory(shared);
-            XmlSerializer serializer = new XmlSerializer(typeof(HomePlayerRecord));
-            using (Stream stream = File.Create(temporary))
-                serializer.Serialize(stream, player);
-            if (File.Exists(path))
-                File.Replace(temporary, path, null);
-            else
-                File.Move(temporary, path);
-        }
-        catch (Exception ex)
-        {
-            Plugin.Instance?.Log.Warning(ex, "Failed to save homes: {0}", path);
-            try
-            {
-                File.Delete(temporary);
-            }
-            catch (IOException) { }
-        }
-    }
-
-    private static void Save()
-    {
+            players[index] = record;
         try
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path));
@@ -239,12 +343,8 @@ internal static class HomeStore
         {
             Plugin.Instance?.Log.Warning(ex, "Failed to save home store: {0}", Path);
         }
+        return Task.FromResult(true);
     }
-
-    private static string NormalizeName(string name) => name?.Trim();
-
-    private static bool SameHomeName(string left, string right) =>
-        string.Equals(left, right, StringComparison.InvariantCultureIgnoreCase);
 }
 
 [XmlRoot("Homes")]
