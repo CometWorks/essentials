@@ -35,6 +35,14 @@ internal static class HomeStore
             return store;
         if (!PluginCluster.IsClusterProcess)
             return store = new LocalHomeStore();
+        // A cluster on several hosts has a storage service, reached through the Plugin SDK's shared
+        // store (contract 1.2). A cluster without it keeps the shared directory, as before.
+        if (EssentialsCluster.StorageService)
+#if PLUGIN_SDK_1_2
+            return store = ServiceHomeStore.Create();
+#else
+            return EssentialsCluster.NoStoreForTheService();
+#endif
         return EssentialsCluster.SharedDirectory() is string shared
             ? store = new SharedHomeStore(System.IO.Path.Combine(shared, "homes"))
             : null;

@@ -65,6 +65,32 @@ internal static class EssentialsCluster
         }
     }
 
+    /// <summary>The cluster announces its storage service: the shared data is not a directory here</summary>
+    public static bool StorageService =>
+        !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CLUSTER_STORAGE"));
+
+#if PLUGIN_SDK_1_2
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static PluginSdk.Storage.SharedStore SharedStore() =>
+        PluginStorage.GetSharedStore(PluginId);
+#else
+    private static bool warnedNoStore;
+
+    /// <summary>
+    /// A storage service on a Magnetar without the shared store. The main host's shared directory
+    /// would hold homes the other hosts can't see, so homes are off, as without shared storage.
+    /// </summary>
+    public static IHomeStore NoStoreForTheService()
+    {
+        if (!warnedNoStore)
+            Plugin.Instance?.Log.Warning(
+                "This cluster has a storage service, which needs Magnetar 2.4.3.13 or later: homes are off"
+            );
+        warnedNoStore = true;
+        return null;
+    }
+#endif
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static string BindStorage()
     {

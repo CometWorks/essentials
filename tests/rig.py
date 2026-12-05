@@ -29,6 +29,7 @@ Paths, all overridable by environment variables:
     ES_BIN64                 Bin64 of the game client
     ES_GAME_CFG              SpaceEngineers.cfg the clients start from
     ES_REMOTE_REPO           Remote plugin working copy
+    ES_RELEASED_REPO         checkout of the released Essentials version, for test_upgrade.py
     ES_DIRECT_TRANSPORT_REPO DirectTransport working copy
 
 The server and the clients download hub plugins from GitHub. On a machine
@@ -273,6 +274,9 @@ class Server:
         # Extra environment of the server process, e.g. to start it as a cluster node
         self.env: dict[str, str] = {}
         self.exports = self.data / "Essentials" / "ExportedGrids"
+        # The Essentials working copy the server loads, with that copy's probe. The upgrade
+        # tests switch between this repository and a checkout of the released version.
+        self.plugin_repo = REPO
 
     def prepare(self, admins) -> None:
         """Magnetar's config and the dedicated config. The world is written
@@ -286,8 +290,11 @@ class Server:
             if (template / "GitHub").exists():
                 shutil.copytree(template / "GitHub", self.config / "GitHub")
         sources = {
-            "essentials": (REPO, "Essentials.xml"),
-            "essentials-probe": (PROBE, "EssentialsProbe.xml"),
+            "essentials": (self.plugin_repo, "Essentials.xml"),
+            "essentials-probe": (
+                self.plugin_repo / "tests" / "probe",
+                "EssentialsProbe.xml",
+            ),
             "direct-transport": (DIRECT_TRANSPORT_REPO, "DirectTransportServer.xml"),
         }
         extra = dev_folders("ES_SERVER_DEV_FOLDERS")

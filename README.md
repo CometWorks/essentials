@@ -40,6 +40,12 @@ top-level `!stone` command and the short forms `!fixship`, `!fixshipmod`,
   `lastlogin`, `isnpc`, `getfacid` and `worldpcu`.
 - **Homes & info** — `home add`, `home del`, `home list`, `home goto` and
   `info list`.
+  In a cluster a player's homes are one record per player in the cluster's
+  shared storage (`homes/<steam id>.xml`), the same on every node: the shared
+  directory on one Host, or the cluster's storage service on several Hosts,
+  which needs Magnetar 2.4.3.13 or later (Plugin SDK contract 1.2). The files
+  are the same either way and as written by earlier versions. A cluster with
+  neither, or with a storage service on an older Magnetar, has no homes.
 - **Auto commands & voting** — `runauto`, `cancelauto`,
   `admin cancelautobyindex`, `listauto`, `vote`, `vote yes`, `vote no`,
   `vote list`, `vote cancel`, `vote debug` and `vote reset`.
