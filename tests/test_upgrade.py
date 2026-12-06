@@ -24,7 +24,7 @@ import pytest
 
 import rig
 import session
-from session import CLIENT_A, SERVER
+from session import SERVER
 
 RELEASED = os.environ.get("ES_RELEASED_REPO")
 pytestmark = pytest.mark.skipif(not RELEASED, reason="ES_RELEASED_REPO is not set")
@@ -46,7 +46,7 @@ def start(repo: str | Path):
     """Restarts the server with this Essentials checkout, on the data it has"""
     session.stop_all()
     SERVER.plugin_repo = Path(repo)
-    SERVER.prepare([CLIENT_A.steam_id])
+    SERVER.write_sources()
     SERVER.start()
     session.join_all()
     return session.players()
@@ -94,6 +94,7 @@ def test_standalone_homes_of_the_released_version():
     session.stop_all()
     SERVER.env = {}
     session.prepare()
+    shutil.rmtree(SHARED, ignore_errors=True)
     SERVER.homes.unlink(missing_ok=True)
     upgrade_and_downgrade(lambda: [SERVER.homes])
     assert not SHARED.exists() or not list(SHARED.glob("plugins/*/homes/*"))
