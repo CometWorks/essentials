@@ -1,0 +1,35 @@
+name: E2E (Docker)
+
+# The Docker end-to-end suite (tests/docker/README.md). Started by hand only.
+# A hosted runner may not have the disk space it needs: the Dedicated Server is
+# about 8 GB and the images (the Playwright image of the browser tests included)
+# several GB more, and an ubuntu-latest runner starts with little more free than
+# that. The suite runs the browser tests too and always tests the newest Quasar
+# and Magnetar. The first step removes toolchains the job does not
+# use; if the job still runs out of space, run the suite on your own machine or
+# on a runner with a larger disk.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/checkout@v4
+      - name: Run the suite
+        run: bash tests/docker/run.sh
+      - name: Keep the logs and results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e
+          path: artifacts/e2e
+          if-no-files-found: ignore

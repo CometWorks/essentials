@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # Needs no game files: the command surface, the generated command reference and the source
+  # rules, plus the lint of the Python files and of the shell scripts.
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # ubuntu-latest has shellcheck installed; scripts/shellcheck.sh uses it directly.
+      - run: shellcheck --version && bash scripts/shellcheck.sh
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff
+      - run: python scripts/static_checks.py
+      - run: ruff check tests scripts setup.py
+
+  # The build needs the Space Engineers Dedicated Server and Magnetar, which a hosted runner does
+  # not have. Set the repository variable ESSENTIALS_SELF_HOSTED to true and register a runner
+  # with the label "essentials" (Windows, with both installed) to run it.
+  build:
+    if: vars.ESSENTIALS_SELF_HOSTED == 'true'
+    runs-on: [self-hosted, essentials]
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/test.ps1
+        shell: pwsh

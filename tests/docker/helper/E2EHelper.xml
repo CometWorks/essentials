@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<PluginData xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="GitHubPlugin">
+
+    <!-- Test-only manifest of the end-to-end helper. Never list this plugin in Essentials.xml and never ship it. -->
+    <Id>4CD7B17E-CC56-4371-8B87-FDA3CD64D579</Id>
+    <RepoId>local/essentials-e2e</RepoId>
+    <FriendlyName>E2EHelper</FriendlyName>
+    <Author>Essentials Test</Author>
+    <Tooltip>Server-side test commands of the Essentials end-to-end suite</Tooltip>
+    <Description>
+        Test-only Magnetar dev-folder plugin of the Docker end-to-end suite. It adds the
+        !e2e command family (status, identity, faction, grid, dump, as, clear, reset) that
+        builds and inspects world state on the dedicated server. It opens no listener and no
+        socket and is loaded only as a dev folder inside the test container.
+    </Description>
+
+    <!-- Magnetar compiles only the .cs files below these folders (relative to this folder). The
+         sources sit in Source so that the manifest names a real directory: the project file and
+         the blueprints next to it are not compiled. -->
+    <SourceDirectories>
+        <Directory>Source</Directory>
+    </SourceDirectories>
+
+    <Commit>0000000000000000000000000000000000000000</Commit>
+
+</PluginData>

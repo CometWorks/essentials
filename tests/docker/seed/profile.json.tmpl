@@ -1,0 +1,51 @@
+{
+  "configProfileId": "@SERVER_ID@",
+  "name": "Essentials end-to-end",
+  "description": "Config profile of the Docker end-to-end suite (tests/docker). Offline, creative, economy on, nothing spawns by itself.",
+  "rootSettings": {
+    "autoRestartEnabled": false,
+    "autoRestartTimeInMin": 0,
+    "autoUpdateEnabled": false,
+    "pauseGameWhenEmpty": false,
+    "saveChatToLog": false,
+    "asteroidAmount": 0,
+    "networkType": "steam",
+    "administrators": [],
+    "reserved": [],
+    "banned": []
+  },
+  "sessionSettings": {
+    "gameMode": 0,
+    "onlineMode": 0,
+    "maxPlayers": 4,
+    "autoSaveInMinutes": 0,
+    "enableSaving": true,
+    "enableEconomy": true,
+    "tradeFactionsCount": 0,
+    "trashRemovalEnabled": false,
+    "cargoShipsEnabled": false,
+    "enableEncounters": false,
+    "enableDrones": false,
+    "enableWolfs": false,
+    "enableSpiders": false,
+    "enableContainerDrops": false,
+    "enableRespawnShips": false,
+    "enableAutorespawn": false,
+    "enableOxygen": false,
+    "enableOxygenPressurization": false,
+    "enableRadiation": false,
+    "weatherSystem": false,
+    "enableSunRotation": false,
+    "enableCopyPaste": true,
+    "enableConvertToStation": true,
+    "enableIngameScripts": true,
+    "predefinedAsteroids": false,
+    "proceduralDensity": 0
+  },
+  "plugins": [
+    { "pluginId": "@ESSENTIALS_ID@", "displayName": "EssentialsTest", "selectedVersion": "" },
+    { "pluginId": "@HELPER_ID@", "displayName": "E2EHelper", "selectedVersion": "" }
+  ],
+  "mods": [],
+  "offeredDefaultPlugins": [ "bugfixes", "454B0F55-C727-4DAB-B1A9-5AE6050A0932" ]
+}

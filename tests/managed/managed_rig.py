@@ -94,7 +94,9 @@ def check(label, passed, detail=""):
 
 
 def sh(cmd, timeout=3700, check=True):
-    p = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout)
+    p = subprocess.run(
+        cmd, check=False, shell=True, capture_output=True, text=True, timeout=timeout
+    )
     if check and p.returncode:
         raise RuntimeError(f"{cmd[:200]}: {p.stdout[-500:]} {p.stderr[-500:]}")
     return p.stdout
@@ -114,7 +116,7 @@ def wait(desc, test, timeout, interval=2):
 def api(path, timeout=10):
     try:
         return json.loads(sh(f"curl -s -m {timeout} {API}{path}", check=False))["data"]
-    except Exception:
+    except Exception:  # noqa: BLE001 -- a slow or refused API answer means "not yet"
         return None
 
 
@@ -269,22 +271,22 @@ def up():
         json.dumps(profile, indent=2)
     )
 
-    env = dict(
-        QUASAR_INSTALL_DIR=ROOT,
-        QUASAR_OPEN_BROWSER_ON_START="false",
-        QUASAR_WEB_HOST="127.0.0.1",
-        QUASAR_WEB_PORT=PORT,
-        QUASAR_HOST_BINARY=WEB / "Host/Quasar.Host",
-        QUASAR_UPDATES_AUTO_STAGE_WEB="false",
-        QUASAR_UPDATES_AUTO_APPLY="false",
-        QUASAR_UPDATES_AUTO_UPDATE_UI_PLUGINS="false",
-        QUASAR_DS_INSTALL_DIR=DS,
-        QUASAR_DS_LAUNCH_UPDATE_MODE="Skip",
-        QUASAR_CLUSTER_ARCHIVE_URL=f"file://{sorted(KIT.glob('ClusterForLinux-*.tar.gz'))[-1]}",
-        QUASAR_CLUSTER_TEST_DIRECT_LISTEN=f"127.0.0.1:{PLAYER + 270}",
-        QUASAR_CLUSTER_TEST_DISABLE_STEAM="true",
-        QUASAR_CONSOLE_LOGGING="true",
-    )
+    env = {
+        "QUASAR_INSTALL_DIR": ROOT,
+        "QUASAR_OPEN_BROWSER_ON_START": "false",
+        "QUASAR_WEB_HOST": "127.0.0.1",
+        "QUASAR_WEB_PORT": PORT,
+        "QUASAR_HOST_BINARY": WEB / "Host/Quasar.Host",
+        "QUASAR_UPDATES_AUTO_STAGE_WEB": "false",
+        "QUASAR_UPDATES_AUTO_APPLY": "false",
+        "QUASAR_UPDATES_AUTO_UPDATE_UI_PLUGINS": "false",
+        "QUASAR_DS_INSTALL_DIR": DS,
+        "QUASAR_DS_LAUNCH_UPDATE_MODE": "Skip",
+        "QUASAR_CLUSTER_ARCHIVE_URL": f"file://{max(KIT.glob('ClusterForLinux-*.tar.gz'))}",
+        "QUASAR_CLUSTER_TEST_DIRECT_LISTEN": f"127.0.0.1:{PLAYER + 270}",
+        "QUASAR_CLUSTER_TEST_DISABLE_STEAM": "true",
+        "QUASAR_CONSOLE_LOGGING": "true",
+    }
     UNIT_FILE.parent.mkdir(parents=True, exist_ok=True)
     UNIT_FILE.write_text(
         "[Unit]\nDescription=Essentials managed cluster rig\n\n[Service]\nType=simple\n"
@@ -521,7 +523,7 @@ def main():
 
 try:
     main()
-except Exception as error:  # a broken setup is a failed run, with the lines so far
+except Exception as error:  # noqa: BLE001 -- a broken setup is a failed run, with the lines so far
     check("the run completed", False, str(error))
 finally:
     if not args.keep:

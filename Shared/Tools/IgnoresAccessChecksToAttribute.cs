@@ -3,9 +3,9 @@
 // provides this already if the project is built directly in an IDE or by running msbuild.
 #if !LOCAL_BUILD
 
-namespace System.Runtime.CompilerServices;
+/* Uncomment to enable publicizer support (the namespace declaration below goes with it)
 
-/* Uncomment to enable publicizer support
+namespace System.Runtime.CompilerServices;
  
 // This code is required in production when the plugin is built by a remote loader.
 [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]

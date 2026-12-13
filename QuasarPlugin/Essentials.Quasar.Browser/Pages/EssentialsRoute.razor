@@ -1,0 +1,6 @@
+@page "/essentials"
+@namespace EssentialsQuasar.Pages
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Policy = "CanEditConfigs")]
+
+<EssentialsPage />

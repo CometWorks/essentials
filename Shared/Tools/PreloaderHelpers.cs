@@ -10,6 +10,7 @@ using HarmonyLib;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 using Mono.Collections.Generic;
+using static Shared.Tools.SharedText;
 
 namespace Shared.Tools;
 
@@ -54,7 +55,7 @@ public static class PreloaderHelpers
 
     public static string Hash(this Collection<Instruction> instructions)
     {
-        return instructions.HashInstructions().CombineHashCodes().ToString("x8");
+        return instructions.HashInstructions().CombineHashCodes().ToString("x8", CultureInfo.InvariantCulture);
     }
 
     public static void VerifyCodeHash(
@@ -65,17 +66,18 @@ public static class PreloaderHelpers
     {
         var actual = il.Hash();
         if (actual != expected)
-            throw new Exception(
+            throw new InvalidOperationException(
                 $"Prepatch: Detected code change in {patchedMethod.Name}: expected {expected}, actual {actual}"
             );
     }
 
+#if DEBUG
     private static string FormatCode(this Collection<Instruction> instructions)
     {
         var sb = new StringBuilder();
 
         var hash = instructions.Hash();
-        sb.Append($"// {hash}\r\n");
+        sb.Append("// ").Append(hash).Append("\r\n");
 
         foreach (var instr in instructions)
         {
@@ -90,7 +92,10 @@ public static class PreloaderHelpers
     {
         var sb = new StringBuilder();
 
-        sb.Append($"IL_{instr.Offset:0000}: {instr.OpCode}");
+        sb.Append("IL_")
+            .Append(instr.Offset.ToString("0000", CultureInfo.InvariantCulture))
+            .Append(": ")
+            .Append(instr.OpCode.ToString());
 
         var arg = FormatOperand(instr.Operand);
         if (arg.Length > 0)
@@ -125,7 +130,7 @@ public static class PreloaderHelpers
                 return string.Join(", ", instructions.Select(i => $"IL_{i.Offset:x4}"));
 
             case VariableDefinition varDef:
-                return $"{varDef.Index} ({FormatTypeReference(varDef.VariableType)})";
+                return Inv($"{varDef.Index} ({FormatTypeReference(varDef.VariableType)})");
 
             case ParameterDefinition paramDef:
                 return $"{paramDef.Name} ({FormatTypeReference(paramDef.ParameterType)})";
@@ -185,20 +190,16 @@ public static class PreloaderHelpers
         )
         {
             sb.Append('<');
-            sb.Append(
-                string.Join(", ", genericMethod.GenericArguments.Select(FormatTypeReference))
-            );
+            sb.AppendJoined(", ", genericMethod.GenericArguments.Select(FormatTypeReference));
             sb.Append('>');
         }
 
         // Parameters
         sb.Append('(');
         if (methodRef.HasParameters)
-            sb.Append(
-                string.Join(
-                    ", ",
-                    methodRef.Parameters.Select(p => FormatTypeReference(p.ParameterType))
-                )
+            sb.AppendJoined(
+                ", ",
+                methodRef.Parameters.Select(p => FormatTypeReference(p.ParameterType))
             );
         sb.Append(')');
 
@@ -215,7 +216,7 @@ public static class PreloaderHelpers
         {
             var baseName = genericType.ElementType.Name;
             // Remove `1, `2 etc from generic type names
-            var tickIndex = baseName.IndexOf('`');
+            var tickIndex = IndexOfChar(baseName, '`');
             if (tickIndex > 0)
                 baseName = baseName.Substring(0, tickIndex);
 
@@ -255,6 +256,7 @@ public static class PreloaderHelpers
         sb.Append(fieldRef.Name);
         return sb.ToString();
     }
+#endif
 
     public static void RecordOriginalCode(
         this Collection<Instruction> instructions,

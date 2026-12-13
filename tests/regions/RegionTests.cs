@@ -2,14 +2,36 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using ServerPlugin.Regions;
+using System.Text;
+using ServerPlugin.Features.World;
 using VRageMath;
 using Xunit;
+using static ServerPlugin.InvariantText;
+
+namespace Regions.Tests;
 
 public class RegionTests
 {
     private static readonly Vector3D Center = new Vector3D(1e9, -2e9, 3e9);
     private const double Size = 250_000;
+
+    // Written under a unique temporary name and moved into place; FailedSaveKeepsPreviousEffectiveRules leaves a directory at
+    // "<path>.tmp", which the store's own save uses, so this must not share that name.
+    private static void WriteAllTextAtomically(string path, string text)
+    {
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".part";
+        byte[] bytes = new UTF8Encoding(false).GetBytes(text);
+        using (FileStream stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            stream.Write(bytes, 0, bytes.Length);
+            stream.Flush(true);
+        }
+
+        if (File.Exists(path))
+            File.Replace(temporary, path, null);
+        else
+            File.Move(temporary, path);
+    }
 
     private static CombatRegion Region(bool sphere) =>
         sphere
@@ -109,11 +131,11 @@ public class RegionTests
         Visit(2400);
         Visit(1900);
         Assert.Equal(4, notices.Count);
-        Assert.StartsWith("Near Harbor", notices[0]);
-        Assert.Contains("Firing and incoming fire blocked", notices[0]);
-        Assert.StartsWith("Entered Harbor", notices[1]);
+        Assert.StartsWith("Near Harbor", notices[0], StringComparison.Ordinal);
+        Assert.Contains("Firing and incoming fire blocked", notices[0], StringComparison.Ordinal);
+        Assert.StartsWith("Entered Harbor", notices[1], StringComparison.Ordinal);
         Assert.Equal("Left Harbor", notices[2]);
-        Assert.StartsWith("Near Harbor", notices[3]);
+        Assert.StartsWith("Near Harbor", notices[3], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -123,18 +145,18 @@ public class RegionTests
         var notices = new List<string>();
         var regions = Enumerable
             .Range(1, 6)
-            .Select(i => new CombatRegion($"Port {i}", RegionRules.Firing, Center, Center, i * 100))
+            .Select(i => new CombatRegion(Inv($"Port {i}"), RegionRules.Firing, Center, Center, i * 100))
             .Reverse()
             .ToArray();
         observer.Sample(regions, Center, notices.Add);
         Assert.Equal(4, notices.Count);
-        Assert.Equal("+3 more region notices", notices.Last());
+        Assert.Equal("+3 more region notices", notices[^1]);
         Assert.Equal(new[] { 100d, 200, 300, 400 }, observer.Nearby.Select(r => r.Radius.Value));
         observer.Sample(new[] { regions[0].WithRules(RegionRules.None) }, Center, notices.Add);
         Assert.Empty(observer.Nearby);
         Assert.Equal(4, notices.Count);
         observer.Sample(new[] { regions[0].WithRules(RegionRules.Incoming) }, Center, notices.Add);
-        Assert.Contains("Incoming fire blocked", notices.Last());
+        Assert.Contains("Incoming fire blocked", notices[^1], StringComparison.Ordinal);
         observer.Sample(Array.Empty<CombatRegion>(), Center, notices.Add);
         Assert.Empty(observer.Nearby);
     }
@@ -189,7 +211,7 @@ public class RegionTests
         observer = new RegionProximity();
         observer.Sample(regions, edge + Vector3D.UnitX * 1000, notices.Add, 0);
         Assert.Empty(observer.Nearby);
-        Assert.StartsWith("Near Harbor", Assert.Single(notices));
+        Assert.StartsWith("Near Harbor", Assert.Single(notices), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -247,7 +269,7 @@ public class RegionTests
             store.FollowSave(world);
             Assert.Equal("Created region 'Harbor'.", store.Change("Harbor", Region(false)));
             Assert.Empty(new RegionStore(template).Snapshot);
-            Assert.Contains("already exists", store.Change("HARBOR", Region(true)));
+            Assert.Contains("already exists", store.Change("HARBOR", Region(true)), StringComparison.Ordinal);
             var copy = Path.Combine(temporary.FullName, "copy");
             store.FollowSave(copy);
             store.Change("harbor", edit: RegionRules.Incoming);
@@ -302,7 +324,7 @@ public class RegionTests
             Assert.ThrowsAny<UnauthorizedAccessException>(() => store.Change("Harbor"));
             Assert.Equal(RegionRules.Peace, Assert.Single(store.Snapshot).Rules);
             Assert.Equal(Size, Assert.Single(new RegionStore(temporary.FullName).Snapshot).Radius);
-            File.WriteAllText(path, "<Regions version='99'/>");
+            WriteAllTextAtomically(path, "<Regions version='99'/>");
             Assert.Throws<InvalidDataException>(() => new RegionStore(temporary.FullName));
         }
         finally

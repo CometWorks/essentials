@@ -1,0 +1,15 @@
+# Live preview of the Essentials page: an override of compose.yaml that
+# publishes Quasar's UI on the host's loopback, so an administrator's own
+# browser can open it. Start and stop it with tests/docker/preview.ps1 or
+# tests/docker/preview.sh; the test runner is not started.
+#
+# The default host port is 8090, not 8080, so it does not collide with a
+# Quasar installed on the same machine. Quasar starts in private LAN mode, so
+# a request that reaches it through Docker's bridge (a private address) gets
+# the trusted-network session.
+services:
+  quasar:
+    environment:
+      QUASAR_PUBLIC_BASE_URL: http://127.0.0.1:${E2E_PREVIEW_PORT:-8090}
+    ports:
+      - "127.0.0.1:${E2E_PREVIEW_PORT:-8090}:8080"

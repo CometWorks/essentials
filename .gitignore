@@ -365,3 +365,6 @@ MigrationBackup/
 .claude
 
 # Plugin specific
+
+# Output of scripts/review
+artifacts/

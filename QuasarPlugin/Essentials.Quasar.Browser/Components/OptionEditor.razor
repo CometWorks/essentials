@@ -1,0 +1,158 @@
+@namespace EssentialsQuasar.Components
+@using System.Globalization
+
+<div class="ess-setting @(Option.Kind == "bool" ? "ess-setting-bool" : "") @(IsWide ? "ess-setting-wide" : "") @(Bare ? "ess-setting-bare" : "")">
+    @if (Bare)
+    {
+        <span id="@LabelId" class="ess-visually-hidden">@Option.Label</span>
+    }
+    else
+    {
+        <div class="ess-setting-copy">
+            <span id="@LabelId" class="ess-setting-label">@Option.Label</span>
+            @if (!string.IsNullOrWhiteSpace(Option.Description))
+            {
+                <small class="ess-setting-desc">@Option.Description</small>
+            }
+        </div>
+    }
+    <div class="ess-setting-control">
+        @switch (Option.Kind)
+        {
+            case "bool":
+                <label class="ess-switch" title="@(BoolValue ? "On" : "Off")">
+                    <input type="checkbox" checked="@BoolValue" disabled="@Disabled"
+                           aria-labelledby="@LabelId" @onchange="OnBoolChanged" />
+                    <span aria-hidden="true"></span>
+                </label>
+                <span class="ess-switch-state">@(BoolValue ? "On" : "Off")</span>
+                break;
+
+            case "enum":
+                @if (Option.EnumValues.Count <= 4)
+                {
+                    <div class="ess-segmented" role="group" aria-labelledby="@LabelId">
+                        @foreach (string value in Option.EnumValues)
+                        {
+                            <button type="button" class="ess-segment @(IsSelected(value) ? "is-active" : "")"
+                                    disabled="@Disabled" @onclick="() => ValueChanged.InvokeAsync(value)">
+                                @CaptionFor(value)
+                            </button>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <select class="ess-input ess-select" value="@Value" disabled="@Disabled"
+                            aria-labelledby="@LabelId" @onchange="OnTextChanged">
+                        @foreach (string value in Option.EnumValues)
+                        {
+                            <option value="@value" selected="@IsSelected(value)">@CaptionFor(value)</option>
+                        }
+                    </select>
+                }
+                break;
+
+            case "string" when Option.Multiline:
+                <textarea class="ess-input ess-textarea" rows="5" disabled="@Disabled"
+                          aria-labelledby="@LabelId" @onchange="OnTextChanged">@Value</textarea>
+                break;
+
+            case "int":
+            case "long":
+            case "float":
+            case "double":
+                <input class="ess-input" type="number" value="@Value" disabled="@Disabled"
+                       min="@FormatNumber(Option.Min)" max="@FormatNumber(Option.Max)"
+                       step="@(Option.Kind is "int" or "long" ? "1" : "any")"
+                       aria-labelledby="@LabelId" @onchange="OnTextChanged" />
+                break;
+
+            case "list":
+                <StructuredListEditor Option="Option" Value="@Value"
+                                      ValueChanged="ValueChanged" Disabled="@Disabled"
+                                      PlayerSuggestions="@PlayerSuggestions"
+                                      ResetVersion="@ResetVersion"
+                                      Table="true" />
+                break;
+
+            case "struct":
+                <textarea class="ess-input ess-textarea ess-mono" rows="6" disabled="@Disabled"
+                          aria-labelledby="@LabelId" @onchange="OnTextChanged">@Value</textarea>
+                <small class="ess-setting-hint">JSON object</small>
+                break;
+
+            default:
+                <input class="ess-input" type="text" value="@Value" disabled="@Disabled"
+                       list="@(HasSuggestions ? SuggestionListId : null)"
+                       aria-labelledby="@LabelId" @onchange="OnTextChanged" />
+                if (HasSuggestions)
+                {
+                    <datalist id="@SuggestionListId">
+                        @foreach (SuggestionEntry suggestion in Suggestions!)
+                        {
+                            <option value="@suggestion.Value">@suggestion.Caption</option>
+                        }
+                    </datalist>
+                }
+                break;
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public OptionDto Option { get; set; } = new();
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+
+    // Leaves out the label and description, for a list that is the whole view it sits on (the view's
+    // heading already names it).
+    [Parameter] public bool Bare { get; set; }
+
+    // Lists, multi-line text (such as the MOTD) and JSON take the full width of the settings grid.
+    private bool IsWide => Option.Kind is "list" or "struct" || (Option.Kind == "string" && Option.Multiline);
+
+    // Choices offered for a text option; the text stays free.
+    [Parameter] public IReadOnlyList<SuggestionEntry>? Suggestions { get; set; }
+
+    // The online players offered as the subject of the per-player permission rules.
+    [Parameter] public IReadOnlyList<SuggestionEntry>? PlayerSuggestions { get; set; }
+
+    // A number that changes when the page replaces the whole config; it ends the offer to undo a removal.
+    [Parameter] public int ResetVersion { get; set; }
+
+    private string LabelId => "ess-opt-" + Option.Name.Replace('.', '-');
+
+    private string SuggestionListId => "ess-opt-suggest-" + Option.Name.Replace('.', '-');
+
+    private bool HasSuggestions => Suggestions is { Count: > 0 };
+
+    private bool BoolValue =>
+        bool.TryParse(Value, out bool value) && value;
+
+    private bool IsSelected(string value) =>
+        string.Equals(Value, value, StringComparison.OrdinalIgnoreCase);
+
+    private string CaptionFor(string value)
+    {
+        int index = Option.EnumValues.IndexOf(value);
+        return index >= 0 && index < Option.EnumCaptions.Count
+            ? Option.EnumCaptions[index]
+            : value;
+    }
+
+    private static string FormatNumber(double? value) =>
+        value?.ToString("G", CultureInfo.InvariantCulture) ?? "";
+
+    private Task OnTextChanged(ChangeEventArgs args) =>
+        ValueChanged.InvokeAsync(args.Value?.ToString() ?? "");
+
+    private async Task OnBoolChanged(ChangeEventArgs args)
+    {
+        bool value = args.Value is bool boolean
+            ? boolean
+            : bool.TryParse(args.Value?.ToString(), out bool parsed) && parsed;
+        await ValueChanged.InvokeAsync(value ? "true" : "false");
+    }
+}

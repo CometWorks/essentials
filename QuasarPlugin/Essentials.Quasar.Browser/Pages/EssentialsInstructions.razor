@@ -1,0 +1,210 @@
+@namespace EssentialsQuasar.Pages
+
+<div class="ess-segmented" role="group" aria-label="Instruction topics">
+    @foreach (string topic in Topics)
+    {
+        <button type="button" class="ess-segment @(_topic == topic ? "is-active" : "")"
+                aria-pressed="@(_topic == topic)" @onclick="() => _topic = topic">
+            @topic
+        </button>
+    }
+</div>
+
+<section class="ess-card" style="margin-top: .8rem; padding: .85rem 1.1rem; line-height: 1.55;">
+    @switch (_topic)
+    {
+        case "Getting started":
+            <h3>Finding your way</h3>
+            <p>Choose a server at the top. <strong>Overview</strong> shows how Essentials is doing and has shortcuts to common tasks. <strong>Settings</strong> holds every option, grouped on the left into Server, Players, Automation, Integrations and Profiles. Homes, Discord, Automation and Tools hold the live views and actions for those features.</p>
+            <ul>
+                <li>The search box at the top finds any setting or tool by name and opens it. Press Enter for the first result, Esc to close the list.</li>
+                <li>Nothing is sent until you click <strong>Apply</strong> in the bar at the bottom. The server checks the whole config first and refuses it, listing every problem, when anything is wrong. <strong>Reset</strong> drops your edits.</li>
+                <li><strong>Validate saved config</strong> on the Overview checks what is already on the server, not your edits.</li>
+                <li>Lists have <strong>Add</strong>, <strong>Clone</strong> and a trash button. A clone gets a unique name; a cloned auto command starts disabled.</li>
+                <li>Time fields are <code>HH:MM:SS</code>, or <code>D:HH:MM:SS</code> with days in front. <code>24:00:00</code> is 24 hours. A time that cannot be read stops its command or preset instead of counting as zero.</li>
+                <li>Leaving the page, switching server or reloading with unsaved edits asks you first.</li>
+            </ul>
+            <h3>Chat commands</h3>
+            <p>Players use <code>!ess &lt;command&gt;</code>, plus the short forms <code>!fixship</code> and <code>!stone</code>; Moderators and above use <code>!ess admin &lt;command&gt;</code>. <code>!ess help</code> lists what the caller may run. <strong>Tools › Console</strong> lists every registered command with its permission level and runs one as the server console.</p>
+            <ul>
+                <li><code>!ess admin runauto &lt;name&gt;</code>, <code>cancelauto &lt;name&gt;</code>, <code>listauto</code>: start, cancel and list auto commands.</li>
+                <li><code>!ess admin runpreset &lt;name&gt;</code> and <code>runcleanup &lt;name&gt;</code>: run a block or a cleanup preset.</li>
+                <li><code>!ess admin configcheck</code>: validate the running config.</li>
+                <li><code>!ess admin permissions list</code>, <code>on</code>, <code>off</code>: command permission rules.</li>
+                <li><code>!ess admin discord</code> and <code>!ess admin discord test [handler]</code>: Discord log handlers.</li>
+            </ul>
+            break;
+
+        case "Homes":
+            <h3>Homes</h3>
+            <p>Players save places they can travel back to. Switch it on and set the limits in <strong>Settings › Players › Homes</strong>.</p>
+            <ul>
+                <li><code>!ess home add &lt;name&gt;</code> saves where the player stands, <code>!ess home goto &lt;name&gt;</code> travels there, <code>!ess home list</code> lists them and <code>!ess home del &lt;name&gt;</code> deletes one.</li>
+                <li><strong>Max homes per player</strong> is the limit for everyone. <strong>Home rank limits</strong> give a promote level its own limit; without them every rank uses the plain limit.</li>
+                <li><strong>Cooldown</strong> is the seconds between two trips; 0 turns it off.</li>
+                <li><strong>Combat block</strong> refuses a trip while an enemy is within the set distance, so homes cannot be used to escape a fight.</li>
+            </ul>
+            <h3>Looking after players' homes</h3>
+            <ul>
+                <li><strong>Homes › Players</strong>: type a player's name or Steam ID and click <strong>Load homes</strong>. You can copy a position, delete one home, or delete them all. In chat the same is <code>!ess admin homes list &lt;player&gt;</code>, <code>delete &lt;player&gt; &lt;home&gt;</code> and <code>clear &lt;player&gt;</code>.</li>
+                <li><strong>Homes › Backup</strong>: <strong>Back up</strong> writes one file with every player's homes on the server. <strong>Restore</strong> adds the homes from the backup and keeps the homes already there.</li>
+                <li><strong>Homes › Sync</strong>: Quasar keeps homes the same on all your plain servers. When a home cannot be added because the player is already at their limit on one server, it is listed there; raise the limit or delete a home and the next sync adds it.</li>
+                <li>Servers of a cluster share their storage, so every node sees the same homes without the Quasar sync.</li>
+            </ul>
+            break;
+
+        case "Player commands":
+            <h3>Message of the day</h3>
+            <p><strong>Settings › Server › MOTD</strong> sets the message players get when they join, a separate message for first-time players, and an optional web page that opens in the Steam overlay (it can be limited to first-time players). Players see the message again with <code>!ess motd</code>.</p>
+            <h3>Info commands</h3>
+            <p>The <strong>Info Commands</strong> tab adds your own answers, such as rules or a Discord link. Each has a name and answers with a chat message, a dialog, a web page, or several of them.</p>
+            <ul>
+                <li>Players type <code>!&lt;name&gt;</code>, for example <code>!rules</code>, or <code>!ess info &lt;name&gt;</code>. <code>!ess info list</code> lists them.</li>
+                <li>A name is letters, digits, <code>-</code> and <code>_</code>. An info command without any answer does nothing.</li>
+            </ul>
+            <h3>Stone</h3>
+            <p><code>!stone</code> removes Stone ore from the grid the player controls or looks at, and the grids attached to it. The cooldown is in <strong>Settings › Server › General</strong>.</p>
+            <h3>Everything else</h3>
+            <p>Players also have grid, PCU, GPS, economy and voting commands. <code>!ess help</code> in game, or <strong>Tools › Console</strong> here, lists all of them.</p>
+            break;
+
+        case "Ship fixer":
+            <h3>Fixing a stuck ship</h3>
+            <p><code>!fixship</code> (or <code>!ess fixship</code>) cuts and pastes the ship the player looks at, or the one named, which clears most physics problems. Pilots are always ejected first. Set it up in <strong>Settings › Server › Ship Fixer</strong>.</p>
+            <ul>
+                <li>The plain command keeps the owners. <code>!ess fixship transfer</code> also moves ownership and PCU to the player, within the PCU limits.</li>
+                <li>The cooldown stops players from fixing over and over. Switch the player command off to keep the fix for staff only.</li>
+                <li>Stations and grids touching voxels stay where they are. Moving ships are pasted at a safe spot nearby unless <strong>Always respawn in place</strong> is on.</li>
+                <li>Staff use <code>!ess admin fixship</code> (by look or name) and <code>!ess admin fixship id &lt;entity id&gt;</code>. <code>!ess admin fixship transfer</code> gives the grid to a player; <code>forcetransfer</code> does so ignoring the limits.</li>
+            </ul>
+            <p>Limits for moving PCU and ownership between players are in <strong>Settings › Server › PCU Tools</strong>.</p>
+            break;
+
+        case "Admin tools":
+            <h3>Combat regions</h3>
+            <p>A region is a sphere or box in the world where firing, incoming fire, or both are blocked. Players get a notice near the edge and when they cross it. The region settings are in <strong>Settings › Server › General</strong>.</p>
+            <ul>
+                <li><code>!ess admin region box</code> makes a box between two GPS points. <code>region rules &lt;name&gt; firing|incoming|peace|none</code> sets what is blocked.</li>
+                <li><code>region list</code> lists them, <code>region inspect</code> tells what applies at a point, <code>region delete &lt;name&gt;</code> removes one.</li>
+            </ul>
+            <h3>Suit refill</h3>
+            <p><code>!ess admin refill &lt;player&gt; &lt;minutes&gt;</code> keeps a player's suit topped up for that time; 0 stops it. Who gets it and what is refilled is set in <strong>Settings › Server › Admin Tools</strong>.</p>
+            <h3>Voxels and the world</h3>
+            <p><strong>Settings › Server › General</strong> has separate switches that stop missiles, meteors and grid collisions from cutting voxels, and the option to stop every ship at server start. Admin commands also reset voxels, clean up identities, factions and floating objects, and repair NPC stations; see <strong>Tools › Console</strong> for the list.</p>
+            <h3>Players</h3>
+            <p>Kick, ban, mute, teleport and rank commands refuse to act on a player of the same or a higher rank than the caller, and say so.</p>
+            break;
+
+        case "Auto commands":
+            <h3>Auto commands</h3>
+            <p>An auto command has a name, a trigger that decides when it starts, and an ordered list of steps. A fresh install has none. Add them in <strong>Auto Commands › Commands</strong>: pick one in the list on the left to edit it, and drag the handle beside a name or a step to change the order. <strong>Auto Commands › Live status</strong> shows what is scheduled and running.</p>
+            <ul>
+                <li><strong>Trigger.</strong> Disabled (only runs when started by name), OnStart, Timed (every <code>Interval</code>), Scheduled (time of day and days of the week), Vote, PlayerCount, GridCount and SimSpeed.</li>
+                <li><strong>Steps.</strong> Each step has an action: Command (an <code>!ess</code> command line), Announce (chat), Notify (on-screen), Save, ReloadConfig, Restart, Stop, RunAuto (start another auto command) or None. The first step runs at once and its <strong>Delay</strong> is the wait before the next.</li>
+                <li><strong>Command steps</strong> run as the server. An <code>!ess</code> line runs here; any other line, such as another plugin's command, is handed to Magnetar to run.</li>
+                <li><strong>Shell script.</strong> A step can run a script first; the sequence waits for it without blocking the server. A timeout bounds a hung script.</li>
+                <li>The step table shows each step's action, command line and delay. The arrow at the end of a row opens the rest: colour, font, display time and shell script.</li>
+                <li>A command with a problem (no steps, an unreadable time) does not run; <code>!ess admin listauto</code> and Auto Commands › Live status say why.</li>
+            </ul>
+            <h3>Example: nightly restart</h3>
+            <p>Trigger Scheduled at <code>04:00:00</code>, every day. Step 1: Announce "Server restarts in 5 minutes", delay <code>00:04:00</code>. Step 2: Announce "Server restarts in 1 minute", delay <code>00:01:00</code>. Step 3: Restart.</p>
+            <h3>Restart and shutdown sequences</h3>
+            <p>In <strong>Auto Commands › Countdowns</strong>, set <strong>OnRestartSequence</strong> or <strong>OnShutdownSequence</strong> to the name of an auto command that ends with Restart or Stop. <code>!ess admin restart</code> and <code>stop</code> then run that countdown; adding <code>now</code> skips it.</p>
+            <h3>Votes</h3>
+            <p>A Vote command starts with <code>!ess vote &lt;name&gt;</code>. It lasts its <code>Interval</code>, passes when yes votes reach <code>TriggerRatio</code> of the players online at the end, and <code>TriggerCount</code> is the seconds before the same player may start another vote.</p>
+            break;
+
+        case "Sim speed":
+            <h3>Sim speed events</h3>
+            <p><strong>Auto Commands › Sim speed</strong> edits the auto commands whose trigger is SimSpeed. It is a filtered view of the same list; Auto Commands › Commands leaves them out and says how many there are.</p>
+            <ul>
+                <li><strong>Compare</strong> and <strong>Threshold Ratio</strong>: Less than 0.4 means "below 40%".</li>
+                <li><strong>Duration</strong>: how long sim speed must stay past the threshold before the steps run. A short dip starts nothing.</li>
+                <li><strong>Cooldown</strong>: the least time between two runs, counted from the end of a run. The duration is counted after the cooldown has passed.</li>
+                <li><strong>Hysteresis</strong> (optional): after a run, sim speed must first recover past the Recovery Ratio (0.7 when unset) before the event can run again. Start with Duration and Cooldown and add it only if runs keep repeating.</li>
+            </ul>
+            <p>Example: Less than 0.4, duration <code>00:00:10</code>, cooldown <code>00:10:00</code>, one step that runs a cleanup preset. It runs at most once every ten minutes, and only when sim speed stayed under 40% for ten seconds.</p>
+            break;
+
+        case "Presets and cleanup":
+            <h3>Block presets</h3>
+            <p>A block preset turns blocks on, turns them off or removes them across the server. Give it a name and an action, add items that select blocks by type, subtype or general category, and optionally add conditions that limit which grids are touched. Each item runs as one server command; an item's delay is the wait after it. Run it with <code>!ess admin runpreset &lt;name&gt;</code> or as a step of an auto command.</p>
+            <h3>Cleanup presets</h3>
+            <p>A cleanup preset deletes grids, or floating objects, by condition. Targets are conditions that each run as their own pass; conditions are added to every target; <strong>Apply to all</strong> runs once with only the conditions. Run it with <code>!ess admin runcleanup &lt;name&gt;</code> or from an auto command. <code>!ess admin cleanup help</code> lists the condition names and their parameters.</p>
+            <ul>
+                <li>A condition that is unknown or has a parameter that cannot be read stops the preset; <code>!ess admin configcheck</code> reports it.</li>
+                <li>Deleting is permanent. Try a condition with <code>!ess admin cleanup scan</code> first.</li>
+                <li>Grids of players with the same or a higher rank than the caller are skipped. The console, which runs auto commands, is never restricted.</li>
+            </ul>
+            <p><strong>Settings › Server › Cleanup</strong> sets the empty-backpack limit and the notifications shown to players who look at a matching grid. Block and cleanup presets are edited on the <strong>Presets</strong> tab, under Cleanup and Blocks.</p>
+            break;
+
+        case "Permissions":
+            <h3>Command permissions</h3>
+            <p>Rules in <strong>Settings › Players › Permissions</strong> allow or deny commands for a player (name or Steam ID), a game rank, or a Discord role. They apply only while <strong>Enable command permissions</strong> is on, which it is not by default.</p>
+            <ul>
+                <li>A rule names a command path without the <code>!</code>, for example <code>admin fixship</code>. A trailing <code>*</code> covers everything below it and <code>*</code> alone covers every command.</li>
+                <li>The longest matching path wins and Deny wins a tie. <strong>Scope</strong> chooses game chat, Discord or both.</li>
+                <li>An Allow rule gives a player one command even below its rank, never above Admin. A rule of <code>*</code> with Allow lends every command up to Admin.</li>
+                <li>Owners and the console are never restricted, and <code>!ess admin permissions ...</code> always works for Admins, so a bad rule can be removed. <code>!ess help</code> is never restricted.</li>
+                <li>Apart from the rules, commands that act on a player of the same or a higher rank than the caller refuse to, and say so.</li>
+            </ul>
+            break;
+
+        case "Discord":
+            <h3>Log relay</h3>
+            <p>The relay posts log entries to Discord channels through Quasar's bot. There are no webhooks, so Quasar and a connected bot are needed. In <strong>Settings › Integrations › Discord</strong> switch the relay on and add one handler per channel.</p>
+            <ul>
+                <li>A handler needs a numeric <strong>channel ID</strong> before it posts anything. A new handler starts on, from Warning to Fatal.</li>
+                <li>Levels and the logger filters decide what a handler gets; an entry goes to every handler that wants it. Logger names are separated by commas and a trailing <code>*</code> matches by prefix.</li>
+                <li>The rate limit is seconds between two messages in one channel; entries over it are dropped and the channel is told how many.</li>
+                <li>Every post starts with the server's name, so several servers can share a channel. Pings show the mention but notify nobody.</li>
+            </ul>
+            <h3>Trying it</h3>
+            <p>In <strong>Discord › Handlers</strong> each handler saved on the server has a <strong>Send test</strong> button, and one button tests every handler. A test ignores levels, the rate limit and the on/off switch, and says whether Discord accepted it. Apply the config first: a test uses the handlers saved on the server. <strong>Discord › Log buffer</strong> takes entries out of the server's buffer so you can read them or post them by hand.</p>
+            <p>The <code>/essentials</code> Discord command offers some of these server actions from Discord, for the server you choose.</p>
+            break;
+
+        case "Profiles":
+            <h3>Config profiles</h3>
+            <p>A profile is a named copy of the whole config, kept beside Quasar, in <strong>Settings › Profiles</strong>. <strong>Save profile</strong> stores the editor as it is, <strong>Load</strong> puts a profile into the editor (it is not applied until you click Apply), and <strong>Rename</strong>, <strong>Duplicate</strong> and <strong>Delete</strong> manage them.</p>
+            <ul>
+                <li>If someone else saved the profile after you opened it, your save is refused and you are offered a reload.</li>
+                <li><strong>Apply automatically</strong> assigns the profile to the selected server, or to every node of its cluster. After you confirm, Quasar replaces that server's settings with the profile at once, sends it again whenever the profile is saved, and sends it when the server first connects. Edits made on the server stay until the next send.</li>
+                <li>The status table lists each connected server with its profile and whether the last send was applied, is waiting, or failed and why. A failed send is retried every five minutes.</li>
+            </ul>
+            break;
+
+        case "Migration":
+            <h3>Moving from an older Essentials</h3>
+            <p>On the first start with no Essentials config, the server imports the config of the main branch of Essentials (<code>Essentials.cfg</code> in the server's UserData folder). Only that format is accepted; any other file is refused with an error. <strong>Tools › Legacy import</strong> does the same on demand: <strong>Check</strong>, then <strong>Import</strong>.</p>
+            <ul>
+                <li>On the Legacy import page you can drop the old config from your own computer (or click to pick it), then Check and Import. The file is read in memory on the game server and never stored there, so this also works for a server in Docker or on another machine.</li>
+                <li>A file already on the game server is used through <strong>Use a file already on the game server</strong>: <strong>Find legacy configs</strong>, or type its path as the server sees it. That file is archived after the import.</li>
+                <li>How the old file is kept afterwards is set in <strong>Settings › Integrations › Migration</strong>.</li>
+                <li>Check changes nothing. Import saves the new config, reads it back, applies it to the running server and only then archives the old file.</li>
+                <li>The report lists what was imported. <strong>Errors</strong> keep the old file and import nothing.</li>
+            </ul>
+            break;
+    }
+</section>
+
+@code {
+    private static readonly string[] Topics =
+    [
+        "Getting started",
+        "Homes",
+        "Player commands",
+        "Ship fixer",
+        "Admin tools",
+        "Auto commands",
+        "Sim speed",
+        "Presets and cleanup",
+        "Permissions",
+        "Discord",
+        "Profiles",
+        "Migration",
+    ];
+
+    private string _topic = Topics[0];
+}
