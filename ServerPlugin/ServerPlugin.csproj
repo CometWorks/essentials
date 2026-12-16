@@ -4,6 +4,7 @@
     <OutputType>Library</OutputType>
     <RootNamespace>ServerPlugin</RootNamespace>
     <AssemblyName>Essentials</AssemblyName>
+    <AssemblyName Condition="'$(EssentialsTestIdentity)' == 'true'">EssentialsTest</AssemblyName>
     <LangVersion>14</LangVersion>
 
     <!-- Target platforms on Windows and Linux -->
@@ -28,7 +29,7 @@
     <DebugType>full</DebugType>
     <Optimize>false</Optimize>
     <OutputPath>bin/Debug/</OutputPath>
-    <DefineConstants>DEBUG;TRACE;MAGNETAR;LOCAL_BUILD</DefineConstants>
+    <DefineConstants>$(DefineConstants);DEBUG;TRACE;MAGNETAR;LOCAL_BUILD</DefineConstants>
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>
@@ -38,7 +39,7 @@
     <DebugType>pdbonly</DebugType>
     <Optimize>true</Optimize>
     <OutputPath>bin/Release/</OutputPath>
-    <DefineConstants>TRACE;MAGNETAR;LOCAL_BUILD</DefineConstants>
+    <DefineConstants>$(DefineConstants);TRACE;MAGNETAR;LOCAL_BUILD</DefineConstants>
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>
@@ -49,6 +50,11 @@
          The path is resolved from $(MagnetarBin) in Directory.Build.props. -->
     <Reference Include="PluginSdk">
       <HintPath>$(MagnetarBinDir)PluginSdk.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <!-- Shipped with the dedicated server and used for the Quasar companion JSON. -->
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(Dedicated64Dir)Newtonsoft.Json.dll</HintPath>
       <Private>False</Private>
     </Reference>
   </ItemGroup>

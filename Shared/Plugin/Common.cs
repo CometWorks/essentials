@@ -12,10 +12,11 @@ public static class Common
     public static IPluginLogger Logger { get; private set; }
     public static IPluginConfig Config { get; private set; }
 
-    public static string GameVersion;
-    public static string DataDir;
+    public static string GameVersion { get; private set; }
+    public static string DataDir { get; private set; }
 
-    public static void SetPlugin(ICommonPlugin plugin, string gameVersion, string storageDir)
+    public static void SetPlugin<TPlugin>(TPlugin plugin, string gameVersion, string storageDir)
+        where TPlugin : class, ICommonPlugin
     {
         Plugin = plugin;
         Logger = plugin.Log;

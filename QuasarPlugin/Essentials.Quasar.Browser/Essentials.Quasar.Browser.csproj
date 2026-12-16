@@ -1,0 +1,58 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- Essentials Quasar browser assembly: the admin page Quasar 1.7 loads into
+       its WebAssembly dashboard. It is separate from the worker adapter, which
+       keeps game state, files and authorization and answers the SDK operations. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Essentials.Quasar.Browser</AssemblyName>
+    <AssemblyName Condition="'$(EssentialsTestIdentity)' == 'true'">Essentials.Quasar.Browser.Test</AssemblyName>
+    <RootNamespace>EssentialsQuasar</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <QuasarUiAbstractionsProject Condition="'$(QuasarUiAbstractionsProject)' == ''">..\..\..\quasar\Quasar.Ui.Abstractions\Quasar.Ui.Abstractions.csproj</QuasarUiAbstractionsProject>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(EssentialsTestIdentity)' == 'true'">
+    <DefineConstants>$(DefineConstants);ESSENTIALS_TEST_IDENTITY</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(EssentialsTestIdentity)' == 'true'">
+    <Content Remove="Pages\EssentialsRoute.razor" />
+    <RazorComponent Remove="Pages\EssentialsRoute.razor" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(EssentialsTestIdentity)' != 'true'">
+    <Content Remove="Pages\EssentialsTestRoute.razor" />
+    <RazorComponent Remove="Pages\EssentialsTestRoute.razor" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+    <PackageReference Include="Microsoft.Extensions.Validation" Version="10.0.16" />
+    <PackageReference Include="Microsoft.AspNetCore.Authorization" Version="10.0.14" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.14" />
+  </ItemGroup>
+
+  <!-- Everything the page needs is compiled into this one assembly: Quasar loads
+       only the browserAssembly DLL it is given, not the worker's other assemblies. -->
+  <ItemGroup>
+    <Compile Include="..\..\Contracts\EssentialsQuasarUi.cs" Link="Contracts\EssentialsQuasarUi.cs" />
+  </ItemGroup>
+
+  <!-- Native Quasar controls and services. The host supplies the assembly; QuasarHub
+       passes its worker copy as -p:QuasarUiAbstractionsAssembly. A source checkout
+       builds the project instead. -->
+  <ItemGroup Condition="'$(QuasarUiAbstractionsAssembly)' != '' and Exists('$(QuasarUiAbstractionsAssembly)')">
+    <Reference Include="Quasar.Ui.Abstractions">
+      <HintPath>$(QuasarUiAbstractionsAssembly)</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="('$(QuasarUiAbstractionsAssembly)' == '' or !Exists('$(QuasarUiAbstractionsAssembly)')) and Exists('$(QuasarUiAbstractionsProject)')">
+    <ProjectReference Include="$(QuasarUiAbstractionsProject)" />
+  </ItemGroup>
+
+</Project>

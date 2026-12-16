@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<PluginData xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="GitHubPlugin">
+
+    <!-- Test-only identity. Never ship this manifest. -->
+    <Id>9C4E7A21-6B3D-4F8A-9E2C-5A1D7B0F3C64</Id>
+    <RepoId>local/essentials-test</RepoId>
+    <FriendlyName>EssentialsTest</FriendlyName>
+    <Author>Essentials Test</Author>
+    <Tooltip>Test-only Essentials build</Tooltip>
+    <Description>
+        Test-only build of Essentials. It uses distinct plugin and companion ids
+        so it can run next to the hub-installed Essentials without colliding.
+    </Description>
+    <SourceDirectories>
+        <Directory>ServerPlugin</Directory>
+        <Directory>Shared</Directory>
+    </SourceDirectories>
+    <Commit>test</Commit>
+
+</PluginData>

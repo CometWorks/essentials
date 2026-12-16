@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Essentials Quasar worker adapter: services, companion channel, Discord
+       commands and the SDK operations the browser page calls. Quasar builds this
+       project from QuasarHub and loads the separate browser assembly it declares. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>EssentialsQuasar</AssemblyName>
+    <AssemblyName Condition="'$(EssentialsTestIdentity)' == 'true'">EssentialsQuasarTest</AssemblyName>
+    <RootNamespace>EssentialsQuasar</RootNamespace>
+    <QuasarPluginAbstractionsProject Condition="'$(QuasarPluginAbstractionsProject)' == ''">..\..\..\quasar\Quasar.Plugin.Abstractions\Quasar.Plugin.Abstractions.csproj</QuasarPluginAbstractionsProject>
+    <QuasarPluginAbstractionsDir Condition="'$(QuasarPluginAbstractionsAssembly)' != ''">$([System.IO.Path]::GetDirectoryName('$(QuasarPluginAbstractionsAssembly)'))</QuasarPluginAbstractionsDir>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(EssentialsTestIdentity)' == 'true'">
+    <DefineConstants>$(DefineConstants);ESSENTIALS_TEST_IDENTITY</DefineConstants>
+  </PropertyGroup>
+
+  <!-- SimpleDiscordDotNet is not pinned here: the plugin runs on the copy the Quasar
+       worker ships, so it builds against the version of the Quasar it references.
+       The abstractions project brings it in as its own package reference; with the
+       abstractions DLL, the copy next to that DLL is required (Quasar's
+       Docs/QuasarPluginSystem.md, "Discord commands and interactions"). There is no
+       package fallback: a host without that copy is an unsupported build. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Essentials.Quasar.Browser\Essentials.Quasar.Browser.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(QuasarPluginAbstractionsAssembly)' != '' and Exists('$(QuasarPluginAbstractionsAssembly)')">
+    <Reference Include="Quasar.Plugin.Abstractions">
+      <HintPath>$(QuasarPluginAbstractionsAssembly)</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="SimpleDiscordDotNet">
+      <HintPath>$(QuasarPluginAbstractionsDir)\SimpleDiscordDotNet.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="('$(QuasarPluginAbstractionsAssembly)' == '' or !Exists('$(QuasarPluginAbstractionsAssembly)')) and Exists('$(QuasarPluginAbstractionsProject)')">
+    <ProjectReference Include="$(QuasarPluginAbstractionsProject)" />
+  </ItemGroup>
+
+</Project>

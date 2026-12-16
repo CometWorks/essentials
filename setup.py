@@ -1,16 +1,23 @@
 #!/usr/bin/env python3
-"""
-Replaces project GUIDs and renames the solution
+# Copyright (c) 2021
+# SPDX-License-Identifier: MIT
+"""Replace project GUIDs and rename the solution.
+
 Requires Python 3.12 or newer.
 """
 
+from __future__ import annotations
+
 import os
 import re
-import uuid
-import xml.etree.ElementTree as ET
-from pathlib import Path
 import sys
-from typing import Iterator, Tuple
+import uuid
+from html import escape
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 if sys.platform == "win32":
     import winreg
@@ -37,7 +44,8 @@ USER_PROPS = "Directory.Build.props.user"
 USER_PROPS_TEMPLATE = """\
 <Project>
   <PropertyGroup>
-    <!-- Folder containing SpaceEngineersDedicated.exe (empty = auto-detect from Steam) -->
+    <!-- Folder containing SpaceEngineersDedicated.exe
+         (empty = auto-detect from Steam) -->
     <Dedicated64>{dedicated64}</Dedicated64>
 
     <!-- Magnetar installation folder, holds the launchers (empty = auto-detect) -->
@@ -50,19 +58,24 @@ USER_PROPS_TEMPLATE = """\
 </Project>
 """
 
+# An MSBuild property group: the opening tag, but not a self-closing one
+_PROPERTY_GROUP = re.compile(r"<PropertyGroup(?:\s[^>]*)?(?<!/)>")
+
+
+def _say(text: str = "") -> None:
+    """Write a line to the console."""
+    sys.stdout.write(text + "\n")
+
 
 def _generate_guid() -> str:
     return str(uuid.uuid4())
 
 
 def _replace_text_in_file(replacements: dict[str, str], path: str) -> None:
-    is_project = (
-        path.endswith(".sln") or path.endswith(".csproj") or path.endswith(".shproj")
-    )
+    is_project = path.endswith((".sln", ".csproj", ".shproj"))
     encoding = "utf-8-sig" if is_project else "utf-8"
 
-    with open(path, "rt", encoding=encoding) as f:
-        text = f.read()
+    text = Path(path).read_text(encoding=encoding)
 
     original = text
 
@@ -72,8 +85,7 @@ def _replace_text_in_file(replacements: dict[str, str], path: str) -> None:
     if DRY_RUN or text == original:
         return
 
-    with open(path, "wt", encoding=encoding) as f:
-        f.write(text)
+    Path(path).write_text(text, encoding=encoding)
 
 
 def _input_plugin_name() -> str:
@@ -85,12 +97,12 @@ def _input_plugin_name() -> str:
         if RX_PROJECT_NAME.match(plugin_name):
             break
 
-        print("Invalid plugin name, it must match regexp: " + PT_PROJECT_NAME)
+        _say("Invalid plugin name, it must match regexp: " + PT_PROJECT_NAME)
 
     return plugin_name
 
 
-def _input_question(prompt: str, default: bool | None = None) -> bool:
+def _input_question(prompt: str, *, default: bool | None = None) -> bool:
     while True:
         response = input(prompt).lower()
 
@@ -103,7 +115,33 @@ def _input_question(prompt: str, default: bool | None = None) -> bool:
         if response in ["y", "yes"]:
             return True
 
-        print("Unknown response (Y/N)")
+        _say("Unknown response (Y/N)")
+
+
+def _iter_paths() -> Iterator[tuple[str, str]]:
+    _say("Solution:")
+    for filename in (
+        f"{TEMPLATE_NAME}.sln",
+        f"{TEMPLATE_NAME}Client.xml",
+        f"{TEMPLATE_NAME}Server.xml",
+    ):
+        if Path(filename).exists():
+            yield filename, filename
+
+    for project_name in PROJECT_NAMES:
+        _say()
+        _say(f"{project_name}:")
+
+        for dirpath, _, filenames in os.walk(project_name):
+            parts = set(Path(dirpath).parts)
+            if "obj" in parts or "bin" in parts:
+                continue
+
+            for filename in filenames:
+                ext = filename.rsplit(".")[-1]
+                if ext in ("xml", "xaml", "cs", "sln", "csproj", "shproj"):
+                    path = str(Path(dirpath) / filename)
+                    yield filename, path
 
 
 def _rename_project(name: str) -> None:
@@ -114,50 +152,26 @@ def _rename_project(name: str) -> None:
         "C5784FE0-CF0A-4870-9DEF-7BEA8B64C01A": _generate_guid().upper(),
     }
 
-    def iter_paths() -> Iterator[Tuple[str, str]]:
-        print("Solution:")
-        for filename in (
-            f"{TEMPLATE_NAME}.sln",
-            f"{TEMPLATE_NAME}Client.xml",
-            f"{TEMPLATE_NAME}Server.xml",
-        ):
-            if os.path.exists(filename):
-                yield filename, filename
-
-        for project_name in PROJECT_NAMES:
-            print()
-            print(f"{project_name}:")
-
-            for dirpath, _, filenames in os.walk(project_name):
-                parts = set(Path(dirpath).parts)
-                if "obj" in parts or "bin" in parts:
-                    continue
-
-                for filename in filenames:
-                    ext = filename.rsplit(".")[-1]
-                    if ext in ("xml", "xaml", "cs", "sln", "csproj", "shproj"):
-                        path = os.path.join(dirpath, filename)
-                        yield filename, path
-
     rename_files: list[tuple[str, str]] = []
-    for filename, path in iter_paths():
-        print(f"  {filename}")
+    for filename, path in _iter_paths():
+        _say(f"  {filename}")
         _replace_text_in_file(replacements, path)
         if TEMPLATE_NAME in filename:
             rename_files.append((filename, path))
 
     if not DRY_RUN:
         for filename, path in rename_files:
-            dir_path = os.path.dirname(path)
             dst_name = filename.replace(TEMPLATE_NAME, name)
-            dst_path = os.path.join(dir_path, dst_name)
-            os.rename(path, dst_path)
+            Path(path).rename(Path(path).parent / dst_name)
 
 
 def _get_windows_steam_path() -> str | None:
-    reg = winreg.ConnectRegistry(None, winreg.HKEY_LOCAL_MACHINE)
-    key = winreg.OpenKey(reg, r"SOFTWARE\WOW6432Node\Valve\Steam")
-    path, _ = winreg.QueryValueEx(key, "InstallPath")
+    path: str | None = None
+    if sys.platform == "win32":
+        reg = winreg.ConnectRegistry(None, winreg.HKEY_LOCAL_MACHINE)
+        key = winreg.OpenKey(reg, r"SOFTWARE\WOW6432Node\Valve\Steam")
+        value, _ = winreg.QueryValueEx(key, "InstallPath")
+        path = str(value)
     return path
 
 
@@ -196,10 +210,10 @@ def _get_linux_steam_path() -> str | None:
 
 
 def _get_steam_path() -> str | None:
-    if sys.platform == "win32":
-        return _get_windows_steam_path()
-
-    return _get_linux_steam_path()
+    finder = (
+        _get_windows_steam_path if sys.platform == "win32" else _get_linux_steam_path
+    )
+    return finder()
 
 
 def _parse_valve_key_values(vdf: str) -> dict[str, object]:
@@ -212,7 +226,8 @@ def _parse_valve_key_values(vdf: str) -> dict[str, object]:
     def read_token() -> str:
         nonlocal index
         if index >= len(tokens):
-            raise ValueError("Unexpected end of Valve VDF data")
+            message = "Unexpected end of Valve VDF data"
+            raise ValueError(message)
 
         quoted, brace = tokens[index]
         index += 1
@@ -230,7 +245,8 @@ def _parse_valve_key_values(vdf: str) -> dict[str, object]:
             if value == "{":
                 result[key] = read_object()
             elif value == "}":
-                raise ValueError("Unexpected closing brace in Valve VDF data")
+                message = "Unexpected closing brace in Valve VDF data"
+                raise ValueError(message)
             else:
                 result[key] = value
 
@@ -239,37 +255,52 @@ def _parse_valve_key_values(vdf: str) -> dict[str, object]:
     return read_object()
 
 
+def _as_section(value: object, what: str) -> dict[str, object]:
+    """Return the value if it is a section of Valve VDF data."""
+    if not isinstance(value, dict):
+        message = f"Valve VDF data: {what} is not a section"
+        raise TypeError(message)
+    return value
+
+
+def _as_text(value: object, what: str) -> str:
+    """Return the value if it is a text of Valve VDF data."""
+    if not isinstance(value, str):
+        message = f"Valve VDF data: {what} is not a text"
+        raise TypeError(message)
+    return value
+
+
 def _get_install_locations(vdf_path: str, ids: list[str]) -> dict[str, str | None]:
-    with open(vdf_path, "r", encoding="UTF-8") as file:
-        libraryfolders = _parse_valve_key_values(file.read())["libraryfolders"]
+    libraryfolders = _as_section(
+        _parse_valve_key_values(Path(vdf_path).read_text(encoding="UTF-8"))[
+            "libraryfolders"
+        ],
+        "libraryfolders",
+    )
 
-    game_drives: dict[str, str | None] = {game_id: None for game_id in ids}
-    assert isinstance(libraryfolders, dict)
+    game_drives: dict[str, str | None] = dict.fromkeys(ids)
 
-    for folder in libraryfolders.values():
-        assert isinstance(folder, dict)
-        assert isinstance(folder["apps"], dict)
-        assert isinstance(folder["path"], str)
+    for folder_value in libraryfolders.values():
+        folder = _as_section(folder_value, "a library folder")
+        apps = _as_section(folder["apps"], "apps")
+        folder_path = _as_text(folder["path"], "path")
 
         for game in ids:
-            if game in folder["apps"]:
-                game_drives[game] = folder["path"]
+            if game in apps:
+                game_drives[game] = folder_path
 
     game_install: dict[str, str | None] = {}
     for game_id, drive in game_drives.items():
-
         if drive is None:
             game_install[game_id] = None
 
         else:
             path = Path(drive) / "steamapps" / f"appmanifest_{game_id}.acf"
-            with open(path, "r", encoding="UTF-8") as file:
-                manifest = _parse_valve_key_values(file.read())
+            manifest = _parse_valve_key_values(path.read_text(encoding="UTF-8"))
 
-            app_state = manifest["AppState"]
-            assert isinstance(app_state, dict)
-            install_dir = app_state["installdir"]
-            assert isinstance(install_dir, str)
+            app_state = _as_section(manifest["AppState"], "AppState")
+            install_dir = _as_text(app_state["installdir"], "installdir")
 
             game_install[game_id] = str(
                 Path(drive) / "steamapps" / "common" / install_dir
@@ -278,15 +309,23 @@ def _get_install_locations(vdf_path: str, ids: list[str]) -> dict[str, str | Non
     return game_install
 
 
-def _set_prop(group: ET.Element, name: str, value: str) -> None:
-    """Set an MSBuild property in the group, adding the element if missing."""
-    element = group.find(name)
+def _set_prop(text: str, name: str, value: str) -> str:
+    """Set an MSBuild property, adding it to the first property group if missing."""
+    element = f"<{name}>{escape(value, quote=False)}</{name}>"
+    existing = re.compile(rf"<{name}\s*/>|<{name}>.*?</{name}>", re.DOTALL)
 
-    if element is None:
-        element = ET.SubElement(group, name)
-        element.tail = "\n    "
+    if existing.search(text):
+        return existing.sub(lambda _: element, text, count=1)
 
-    element.text = value
+    group = _PROPERTY_GROUP.search(text)
+    if group is not None:
+        close = text.find("</PropertyGroup>", group.end())
+        if close >= 0:
+            return f"{text[:close]}  {element}\n  {text[close:]}"
+
+    end = text.rindex("</")
+    group_xml = f"  <PropertyGroup>\n    {element}\n  </PropertyGroup>\n"
+    return f"{text[:end]}{group_xml}{text[end:]}"
 
 
 def _update_props(server_dir: str | None = None) -> None:
@@ -296,42 +335,37 @@ def _update_props(server_dir: str | None = None) -> None:
 
     dedicated64_dir = str(Path(server_dir) / "DedicatedServer64")
 
-    if not os.path.isfile(USER_PROPS):
-        with open(USER_PROPS, "w", encoding="UTF-8", newline="\n") as file:
+    props = Path(USER_PROPS)
+    if not props.is_file():
+        with props.open("w", encoding="UTF-8", newline="\n") as file:
             file.write(USER_PROPS_TEMPLATE.format(dedicated64=dedicated64_dir))
-        print(f"Created {USER_PROPS}")
+        _say(f"Created {USER_PROPS}")
         return
 
     # Keep any other overrides the developer may have added
-    parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
-    tree = ET.parse(USER_PROPS, parser)
-    root = tree.getroot()
-
-    group = root.find("PropertyGroup")
-    if group is None:
-        group = ET.SubElement(root, "PropertyGroup")
-
-    _set_prop(group, "Dedicated64", dedicated64_dir)
-
-    tree.write(USER_PROPS)
-    print(f"Updated {USER_PROPS}")
+    text = props.read_text(encoding="UTF-8")
+    props.write_text(
+        _set_prop(text, "Dedicated64", dedicated64_dir),
+        encoding="UTF-8",
+        newline="\n",
+    )
+    _say(f"Updated {USER_PROPS}")
 
 
 def main() -> None:
     """Run the setup."""
-
-    if os.path.isfile(f"{TEMPLATE_NAME}.sln"):
+    if Path(f"{TEMPLATE_NAME}.sln").is_file():
         plugin_name = _input_plugin_name()
 
         if plugin_name:
             _rename_project(plugin_name)
         else:
-            print("Skipping project rename")
+            _say("Skipping project rename")
 
-    if _input_question("Auto-detect reference locations? (Y/N) [Y]: ", True):
+    if _input_question("Auto-detect reference locations? (Y/N) [Y]: ", default=True):
         steam_path = _get_steam_path()
         if steam_path is None:
-            print("Could not find Steam install location.")
+            _say("Could not find Steam install location.")
             input("Done. (Press any key to exit)")
             return
 
@@ -339,13 +373,13 @@ def main() -> None:
         locations = _get_install_locations(vdf_path, [DEDICATED_APP_ID])
 
         if locations[DEDICATED_APP_ID] is not None:
-            print(f"Found Dedicated Server under {locations[DEDICATED_APP_ID]}")
+            _say(f"Found Dedicated Server under {locations[DEDICATED_APP_ID]}")
         else:
-            print("Could not find Dedicated Server install location.")
+            _say("Could not find Dedicated Server install location.")
 
         _update_props(locations[DEDICATED_APP_ID])
     else:
-        print(f"Please add the paths manually to '{USER_PROPS}'")
+        _say(f"Please add the paths manually to '{USER_PROPS}'")
 
     input("Done. (Press any key to exit)")
 

@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
@@ -8,8 +9,11 @@ namespace Shared.Logging;
 public class LogFormatter
 {
     private const int MaxExceptionDepth = 100;
-    private readonly ThreadLocal<StringBuilder> threadLocalStringBuilder =
-        new ThreadLocal<StringBuilder>();
+
+    // One StringBuilder per thread, shared by every formatter (the prefix is appended per call).
+    [ThreadStatic]
+    private static StringBuilder threadStringBuilder;
+
     private readonly string prefix;
 
     protected LogFormatter(string prefix)
@@ -20,20 +24,14 @@ public class LogFormatter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     protected string Format(Exception ex, string message, object[] data)
     {
-        // Allocate a single StringBuilder object per thread
-        var sb = threadLocalStringBuilder.Value;
-        if (sb == null)
-        {
-            sb = new StringBuilder();
-            threadLocalStringBuilder.Value = sb;
-        }
+        var sb = ThreadBuilder();
 
         if (message == null)
             message = "";
 
         sb.Append(prefix);
 
-        sb.Append(data == null || data.Length == 0 ? message : string.Format(message, data));
+        sb.Append(data == null || data.Length == 0 ? message : string.Format(CultureInfo.InvariantCulture, message, data));
 
         FormatException(sb, ex);
 
@@ -41,6 +39,19 @@ public class LogFormatter
         sb.Clear();
 
         return text;
+    }
+
+    // Allocate a single StringBuilder object per thread
+    private static StringBuilder ThreadBuilder()
+    {
+        var sb = threadStringBuilder;
+        if (sb == null)
+        {
+            sb = new StringBuilder();
+            threadStringBuilder = sb;
+        }
+
+        return sb;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -84,6 +95,8 @@ public class LogFormatter
             sb.Append("\r\nInner exception:\r\n");
         }
 
-        sb.Append($"WARNING: Not logging more than {MaxExceptionDepth} inner exceptions");
+        sb.Append("WARNING: Not logging more than ")
+            .Append(MaxExceptionDepth.ToString(CultureInfo.InvariantCulture))
+            .Append(" inner exceptions");
     }
 }

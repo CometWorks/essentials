@@ -1,0 +1,20 @@
+{
+  "id": "essentials.quasar",
+  "displayName": "Essentials",
+  "version": "1.2.0",
+  "entryAssembly": "EssentialsQuasar.dll",
+  "entryType": "EssentialsQuasar.QuasarEssentialsPlugin",
+  "browserAssembly": "Essentials.Quasar.Browser.dll",
+  "projectPath": "QuasarPlugin/Essentials.Quasar/Essentials.Quasar.csproj",
+  "staticAssets": "QuasarPlugin/Essentials.Quasar.Browser/wwwroot",
+  "stylesheets": [
+    "essentials.css"
+  ],
+  "browserSdkVersion": 1,
+  "quasarVersion": ">=1.8.15",
+  "companionPlugins": [
+    {
+      "id": "Essentials"
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+# Docker end-to-end suite of Essentials: a headless Dedicated Server under
+# Quasar and Magnetar, driven through Quasar's HTTP API, the server console and
+# (in a headless browser inside the runner container) the Essentials page of
+# Quasar. See tests/docker/README.md. Run it with tests/docker/run.ps1 or
+# tests/docker/run.sh, which also clean up and collect the logs.
+#
+# Nothing is published to the host: the runner shares the Quasar container's
+# network and reaches Quasar on its own loopback.
+name: essentials-e2e
+
+services:
+  # One-shot: fills the volumes (SteamCMD, the Dedicated Server, the Quasar
+  # data) and exits. The versions default to the newest published Quasar and
+  # Magnetar; pin one with the environment variable of the same name.
+  prepare:
+    build:
+      context: ../..
+      dockerfile: tests/docker/Dockerfile
+      # The local Quasar of QUASAR_FROM=local: the run and preview scripts
+      # export it into artifacts/e2e/quasar-local. Unused (and only this small
+      # folder) otherwise.
+      additional_contexts:
+        quasar-local: ${E2E_QUASAR_LOCAL:-.}
+      args:
+        QUASAR_VERSION: ${QUASAR_VERSION:-latest}
+        MAGNETAR_VERSION: ${MAGNETAR_VERSION:-latest}
+        QUASAR_REF: ${QUASAR_REF:-auto}
+        QUASAR_FROM: ${E2E_QUASAR_FROM:-release}
+        SOURCE_STAMP: ${E2E_SOURCE_STAMP:-0}
+    image: essentials-e2e-quasar:local
+    entrypoint: ["/usr/local/bin/e2e-prepare"]
+    environment:
+      E2E_DS_UPDATE: ${E2E_DS_UPDATE:-0}
+      E2E_WORLD: ${E2E_WORLD:-Empty World}
+      E2E_SKIP_PRECOMPILE: ${E2E_SKIP_PRECOMPILE:-0}
+    volumes:
+      - essentials-e2e-ds:/ds
+      - essentials-e2e-steamcmd:/steamcmd
+      - essentials-e2e-data:/data
+
+  quasar:
+    image: essentials-e2e-quasar:local
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    init: true
+    # Quasar saves and stops the Dedicated Server before it exits.
+    stop_grace_period: 3m
+    volumes:
+      - essentials-e2e-ds:/ds
+      - essentials-e2e-steamcmd:/steamcmd
+      - essentials-e2e-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/api/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 300s
+      retries: 60
+
+  # The one runner: the operation tests and the browser tests of the Essentials
+  # page run in the same pytest session. The image is the public Playwright
+  # image (tests/e2e/Dockerfile) with pytest, the playwright package and axe-core.
+  tests:
+    build:
+      context: ../..
+      dockerfile: tests/e2e/Dockerfile
+      args:
+        PLAYWRIGHT_VERSION: ${PLAYWRIGHT_VERSION:-1.64.1}
+        AXE_CORE_VERSION: ${AXE_CORE_VERSION:-4.10.2}
+    image: essentials-e2e-tests:local
+    # Same network namespace as Quasar, so every request, the browser's
+    # included, comes from loopback and Quasar's trusted-network sign-in applies.
+    network_mode: "service:quasar"
+    depends_on:
+      quasar:
+        condition: service_healthy
+    user: "${E2E_UID:-0}:${E2E_GID:-0}"
+    # Chromium keeps shared memory in /dev/shm, which is 64 MB by default.
+    shm_size: "1gb"
+    environment:
+      E2E_FILTER: ${E2E_FILTER:-}
+      E2E_MARKERS: ${E2E_MARKERS:-}
+      E2E_DATA: /data
+      E2E_ARTIFACTS: /artifacts
+      E2E_SERVER_ID: e2e
+    command:
+      - python
+      - -m
+      - pytest
+      - tests/e2e
+      - -p
+      - no:cacheprovider
+      - -ra
+      - --junitxml=/artifacts/e2e/junit.xml
+    volumes:
+      - essentials-e2e-data:/data:ro
+      - ../../artifacts:/artifacts
+
+volumes:
+  essentials-e2e-ds:
+    name: essentials-e2e-ds
+  essentials-e2e-steamcmd:
+    name: essentials-e2e-steamcmd
+  essentials-e2e-data:
+    name: essentials-e2e-data

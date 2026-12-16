@@ -14,6 +14,14 @@
     <MagnetarData></MagnetarData>
   </PropertyGroup>
 
+  <!-- Test-only identity. Pass -p:EssentialsTestIdentity=true to build a
+       package that uses distinct Quasar, companion and Magnetar ids so it
+       cannot collide with the hub-installed Essentials. Release builds leave
+       this empty. -->
+  <PropertyGroup Condition="'$(EssentialsTestIdentity)' == 'true'">
+    <DefineConstants>$(DefineConstants);ESSENTIALS_TEST_IDENTITY</DefineConstants>
+  </PropertyGroup>
+
   <!-- Plugin version (committed, shared by all contributors) -->
   <Import Project="$(MSBuildThisFileDirectory)Version.Build.props" />
 

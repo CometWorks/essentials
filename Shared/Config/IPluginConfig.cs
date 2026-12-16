@@ -21,6 +21,5 @@ public interface IPluginConfig : INotifyPropertyChanged
     bool ShipFixerRemoveBlueprintsFromProjectors { get; set; }
     bool ShipFixerPlayerCommandEnabled { get; set; }
     bool ShipFixerFactionEnabled { get; set; }
-    bool ShipFixerEjectPlayers { get; set; }
     bool ShipFixerInParallel { get; set; }
 }

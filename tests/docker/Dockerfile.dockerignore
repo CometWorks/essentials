@@ -1,0 +1,18 @@
+# Build context of tests/docker/Dockerfile: the repository root. Only the files
+# the Dockerfile copies go in; build output and caches stay out.
+*
+!Directory.Build.props
+!Version.Build.props
+!quasar-plugin.test.json
+!Contracts
+!QuasarPlugin
+!ServerPlugin
+!Shared
+!tests/test-identity/EssentialsTest.xml
+!tests/docker/helper
+!tests/docker/seed
+!tests/docker/scripts/e2e-prepare
+**/bin
+**/obj
+**/.vs
+**/*.user

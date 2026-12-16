@@ -1,0 +1,313 @@
+#!/bin/sh
+# Prepares the volumes of the Docker end-to-end suite, then exits. It runs in
+# the Quasar image (compose service "prepare") before Quasar starts.
+#
+#   1. SteamCMD: copied from the Magnetar image into its volume.
+#   2. The Dedicated Server (Steam app 298740): installed anonymously into its
+#      volume with the commands of Quasar's own installer; skipped when it is
+#      there, unless E2E_DS_UPDATE=1.
+#   3. The world: the template E2E_WORLD is looked for in the Dedicated
+#      Server's Content/CustomWorlds, with a fixed fallback order when the
+#      Dedicated Server does not ship it.
+#   4. Compile check: the E2E helper and the Essentials server plugin are built
+#      with dotnet against the Dedicated Server assemblies and Magnetar's
+#      PluginSdk, so a compile error stops the run here, with the compiler's
+#      message, before Quasar starts. Magnetar compiles the same sources again
+#      when the server starts; this step only makes a failure visible.
+#   5. The Quasar data volume: the Essentials Quasar plugin, the Essentials
+#      sources and the helper as Magnetar dev folders, the server definition,
+#      the config profile and the world, from the templates in /opt/e2e/seed.
+#      The dev folders and the plugin are replaced on every run, so they follow
+#      the checkout. The world and the definitions are written once: a data
+#      volume that was kept keeps its world.
+#
+# Environment (all optional):
+#   E2E_WORLD           name of a folder of the Dedicated Server's
+#                       Content/CustomWorlds, default "Empty World". The helper's
+#                       "!e2e clear" removes the grids and floating objects of
+#                       whatever world is chosen.
+#   E2E_DS_UPDATE       1 installs or updates the Dedicated Server.
+#   E2E_SKIP_PRECOMPILE 1 skips the compile check of step 4.
+#   E2E_DS_DIR, E2E_STEAMCMD_DIR, E2E_DATA_DIR, E2E_IMAGE_DIR, E2E_MAGNETAR_DIR
+#                       the mount points, for the rare case they move.
+set -eu
+
+DS_DIR="${E2E_DS_DIR:-/ds}"
+STEAM_DIR="${E2E_STEAMCMD_DIR:-/steamcmd}"
+DATA_DIR="${E2E_DATA_DIR:-/data}"
+IMAGE_DIR="${E2E_IMAGE_DIR:-/opt/e2e}"
+MAGNETAR_DIR="${E2E_MAGNETAR_DIR:-/opt/magnetar}"
+
+# The single place that names the world. "Empty World" has no planets, no
+# voxels and no grids. When the Dedicated Server does not ship the requested
+# world, choose_world falls back in this order: the names below, then the
+# alphabetically first folder that holds a Sandbox.sbc.
+E2E_WORLD="${E2E_WORLD:-Empty World}"
+WORLD_FALLBACKS="Empty World|Lone Survivor|Red Ship|Green Station|Crashed Red Ship"
+
+DS_UPDATE="${E2E_DS_UPDATE:-0}"
+DS_APP_ID=298740
+DS_ATTEMPTS=3
+SERVER_ID=e2e
+ADMIN_STEAM_ID="${QUASAR_ADMIN_STEAM_ID:-76561198000000000}"
+WORLD=
+
+log() {
+    echo "[e2e-prepare] $*"
+}
+
+fail() {
+    echo "[e2e-prepare] ERROR: $*" >&2
+    exit 1
+}
+
+# The text of the first <Id> element of a plugin manifest.
+manifest_id() {
+    sed -n 's:.*<Id>\(.*\)</Id>.*:\1:p' "$1" | head -n 1
+}
+
+# Writes a template to a file with the placeholders filled in.
+render() {
+    sed \
+        -e "s|@SERVER_ID@|$SERVER_ID|g" \
+        -e "s|@ADMIN_STEAM_ID@|$ADMIN_STEAM_ID|g" \
+        -e "s|@DEV_DIR@|$DATA_DIR/dev|g" \
+        -e "s|@ESSENTIALS_ID@|$ESSENTIALS_ID|g" \
+        -e "s|@HELPER_ID@|$HELPER_ID|g" \
+        "$1" >"$2"
+}
+
+# The version a .NET product records in its deps.json as "<name>/<version>".
+installed_version() {
+    [ -f "$2" ] || { echo unknown; return 0; }
+    found="$(grep -o "\"$1/[0-9][0-9.]*\"" "$2" | head -n 1 | sed "s:\"$1/\(.*\)\":\1:")"
+    echo "${found:-unknown}"
+}
+
+# --- 1. SteamCMD -----------------------------------------------------------
+
+log "Quasar $(installed_version Quasar /opt/quasar/Quasar.deps.json), Magnetar $(installed_version MagnetarInterim "$MAGNETAR_DIR/MagnetarInterim.deps.json")"
+
+steamcmd_dir="$STEAM_DIR/SteamCMD"
+steamcmd_home="$STEAM_DIR/Home"
+mkdir -p "$steamcmd_dir" "$steamcmd_home"
+if [ ! -f "$steamcmd_dir/steamcmd.sh" ]; then
+    log "Copying SteamCMD from the Magnetar image into $steamcmd_dir"
+    [ -f /opt/steamcmd-seed/steamcmd.sh ] || fail "the image holds no SteamCMD in /opt/steamcmd-seed"
+    cp -a /opt/steamcmd-seed/. "$steamcmd_dir/"
+fi
+
+# --- 2. The Dedicated Server -----------------------------------------------
+
+ds_ready() {
+    [ -f "$DS_DIR/DedicatedServer64/SpaceEngineersDedicated.exe" ] &&
+        [ -f "$DS_DIR/DedicatedServer64/SpaceEngineers.Game.dll" ] &&
+        [ -f "$DS_DIR/DedicatedServer64/VRage.dll" ] &&
+        [ -f "$DS_DIR/DedicatedServer64/Sandbox.Game.dll" ]
+}
+
+mkdir -p "$DS_DIR"
+if [ "$DS_UPDATE" = 1 ] || ! ds_ready; then
+    log "Installing or updating the Dedicated Server (app $DS_APP_ID) in $DS_DIR"
+    attempt=1
+    while [ "$attempt" -le "$DS_ATTEMPTS" ]; do
+        # The Dedicated Server has no Linux depot: the Windows files run
+        # through the native wrappers, as in Quasar's own installer. SteamCMD's
+        # exit code is unreliable, so the files are the success marker.
+        HOME="$steamcmd_home" "$steamcmd_dir/steamcmd.sh" \
+            +force_install_dir "$DS_DIR" \
+            +@sSteamCmdForcePlatformType windows \
+            +login anonymous \
+            +app_update "$DS_APP_ID" \
+            +quit || log "steamcmd attempt $attempt reported a failure"
+        if ds_ready; then
+            break
+        fi
+        attempt=$((attempt + 1))
+        sleep 5
+    done
+fi
+ds_ready || fail "the Dedicated Server is not installed in $DS_DIR"
+
+# --- 3. The world ----------------------------------------------------------
+
+worlds="$DS_DIR/Content/CustomWorlds"
+
+# A world template is a folder with a Sandbox.sbc (Quasar's own rule for a
+# world: Sandbox.sbc must be there). Quasar also rewrites the save's
+# Sandbox_config.sbc on every start, and skips that step with a warning when
+# the file is missing, so its absence is reported too.
+is_world() {
+    [ -f "$worlds/$1/Sandbox.sbc" ]
+}
+
+list_worlds() {
+    for dir in "$worlds"/*/; do
+        [ -d "$dir" ] || continue
+        name="${dir%/}"
+        name="${name##*/}"
+        if is_world "$name"; then
+            echo "    $name"
+        else
+            echo "    $name (no Sandbox.sbc: not a world)"
+        fi
+    done
+}
+
+# Sets WORLD. Stops only when the Dedicated Server ships no world at all.
+choose_world() {
+    [ -d "$worlds" ] || fail "the Dedicated Server has no Content/CustomWorlds folder ($worlds)"
+    if is_world "$E2E_WORLD"; then
+        WORLD="$E2E_WORLD"
+        log "World: '$WORLD' (E2E_WORLD) is in $worlds"
+        return 0
+    fi
+
+    log "WARNING: the world '$E2E_WORLD' (E2E_WORLD) is not in $worlds. This Dedicated Server ships:"
+    list_worlds
+    saved_ifs="$IFS"
+    IFS='|'
+    for candidate in $WORLD_FALLBACKS; do
+        IFS="$saved_ifs"
+        if is_world "$candidate"; then
+            WORLD="$candidate"
+            log "World: falling back to '$WORLD', the first of [$WORLD_FALLBACKS] that this Dedicated Server ships"
+            return 0
+        fi
+        IFS='|'
+    done
+    IFS="$saved_ifs"
+
+    # LC_ALL=C makes the glob order, and so the choice, the same everywhere.
+    LC_ALL=C
+    export LC_ALL
+    for dir in "$worlds"/*/; do
+        [ -d "$dir" ] || continue
+        name="${dir%/}"
+        name="${name##*/}"
+        if is_world "$name"; then
+            WORLD="$name"
+            log "World: none of [$WORLD_FALLBACKS] is shipped; falling back to '$WORLD', the alphabetically first folder with a Sandbox.sbc"
+            return 0
+        fi
+    done
+    fail "the Dedicated Server ships no world: $worlds holds no folder with a Sandbox.sbc"
+}
+
+choose_world
+[ -f "$worlds/$WORLD/Sandbox_config.sbc" ] ||
+    log "WARNING: '$WORLD' has no Sandbox_config.sbc; Quasar will skip the rewrite of the session settings and log a warning"
+for voxel in "$worlds/$WORLD"/*.vx2; do
+    if [ -e "$voxel" ]; then
+        log "NOTE: '$WORLD' holds voxel maps (${voxel##*/}); the tests spawn grids in open space and assume none"
+        break
+    fi
+done
+
+# --- 4. Compile check ------------------------------------------------------
+
+# Builds one project in a scratch copy, so no bin or obj folder lands in a dev
+# folder (Magnetar compiles every .cs file of a dev folder outside bin and obj).
+# $1 is the label, $2 the project file, the rest are MSBuild arguments.
+build_project() {
+    label="$1"
+    project="$2"
+    shift 2
+    log "Compiling $label"
+    if ! dotnet build "$project" -c Release -nologo -v:minimal \
+        "-p:Dedicated64=$DS_DIR/DedicatedServer64" \
+        "-p:Magnetar=$MAGNETAR_DIR" \
+        "$@"; then
+        fail "$label does not compile; the compiler's messages are above"
+    fi
+}
+
+precompile() {
+    if [ "${E2E_SKIP_PRECOMPILE:-0}" = 1 ]; then
+        log "E2E_SKIP_PRECOMPILE=1: the compile check is skipped"
+        return 0
+    fi
+    command -v dotnet >/dev/null 2>&1 || fail "dotnet is not in this image, so the compile check cannot run (E2E_SKIP_PRECOMPILE=1 skips it)"
+    [ -f "$MAGNETAR_DIR/Libraries/MagnetarInterim/PluginSdk.dll" ] ||
+        fail "no PluginSdk.dll in $MAGNETAR_DIR/Libraries/MagnetarInterim; the Magnetar install tree has a different layout"
+
+    work="$(mktemp -d /tmp/e2e-build.XXXXXX)"
+    trap 'rm -rf "$work"' EXIT
+
+    mkdir -p "$work/helper"
+    cp -a "$IMAGE_DIR/helper/." "$work/helper/"
+    build_project "the E2E helper (tests/docker/helper)" "$work/helper/E2EHelper.csproj" \
+        "-o" "$work/out-helper"
+
+    # ServerPlugin.csproj finds Shared and the repository's props one folder up.
+    mkdir -p "$work/essentials"
+    cp "$IMAGE_DIR"/build-root/*.props "$work/essentials/"
+    cp -a "$IMAGE_DIR/src/ServerPlugin" "$IMAGE_DIR/src/Shared" "$work/essentials/"
+    build_project "the Essentials server plugin (test identity)" "$work/essentials/ServerPlugin/ServerPlugin.csproj" \
+        "-p:EssentialsTestIdentity=true" "-o" "$work/out-essentials"
+    log "Both plugins compile"
+}
+
+precompile
+
+# --- 5. The Quasar data volume ---------------------------------------------
+
+ESSENTIALS_ID="$(manifest_id "$IMAGE_DIR/src/EssentialsTest.xml")"
+HELPER_ID="$(manifest_id "$IMAGE_DIR/helper/E2EHelper.xml")"
+[ -n "$ESSENTIALS_ID" ] || fail "no <Id> in EssentialsTest.xml"
+[ -n "$HELPER_ID" ] || fail "no <Id> in E2EHelper.xml"
+
+server_dir="$DATA_DIR/Magnetars/$SERVER_ID"
+mkdir -p "$DATA_DIR/ConfigProfiles/$SERVER_ID" "$server_dir" "$DATA_DIR/dev" "$DATA_DIR/Plugins"
+
+# Replaced on every run, so they follow the checkout the image was built from.
+log "Installing the Essentials Quasar plugin (test identity)"
+rm -rf "$DATA_DIR/Plugins/essentials.quasar.test"
+cp -a "$IMAGE_DIR/quasar-plugin" "$DATA_DIR/Plugins/essentials.quasar.test"
+
+log "Copying the Essentials sources and the helper as Magnetar dev folders"
+rm -rf "$DATA_DIR/dev/essentials" "$DATA_DIR/dev/e2e-helper"
+cp -a "$IMAGE_DIR/src" "$DATA_DIR/dev/essentials"
+cp -a "$IMAGE_DIR/helper" "$DATA_DIR/dev/e2e-helper"
+
+# Written once, so a kept data volume keeps what the server changed.
+if [ ! -f "$DATA_DIR/.e2e-seeded" ]; then
+    log "Seeding the Quasar data volume"
+    render "$IMAGE_DIR/seed/dev-folders.json.tmpl" "$DATA_DIR/dev-folders.json"
+    render "$IMAGE_DIR/seed/server.json.tmpl" "$server_dir/server.json"
+    render "$IMAGE_DIR/seed/profile.json.tmpl" "$DATA_DIR/ConfigProfiles/$SERVER_ID/profile.json"
+    render "$IMAGE_DIR/seed/rbac.json.tmpl" "$DATA_DIR/rbac.json"
+
+    # Quasar 1.8 asks for a one-time access setup on a fresh installation until
+    # it is completed; the browser tests expect the dashboard, not that prompt.
+    # The seeded state is the "self" choice, already completed.
+    mkdir -p "$DATA_DIR/HostedPanel"
+    cp "$IMAGE_DIR/seed/enrollment.json" "$DATA_DIR/HostedPanel/enrollment.json"
+    chmod 600 "$DATA_DIR/HostedPanel/enrollment.json"
+
+    # What Quasar's "Create From Template" does for a server: the template's
+    # world files, without the Backup folder, become a new save folder in the
+    # server's saves path, which the server definition selects by name
+    # (worldSaveName). Quasar's own world template store (WorldTemplates/) is
+    # not needed for that.
+    log "Creating the world '$SERVER_ID' from the '$WORLD' template"
+    saves="$server_dir/DedicatedServer/Saves"
+    rm -rf "${saves:?}/${SERVER_ID:?}"
+    mkdir -p "$saves/$SERVER_ID"
+    cp -a "$worlds/$WORLD/." "$saves/$SERVER_ID/"
+    rm -rf "${saves:?}/${SERVER_ID:?}/Backup"
+    echo "$WORLD" >"$DATA_DIR/.e2e-world"
+
+    touch "$DATA_DIR/.e2e-seeded"
+else
+    log "The data volume is already seeded; the world ('$(cat "$DATA_DIR/.e2e-world" 2>/dev/null || echo unknown)') and the definitions are kept"
+fi
+
+# A homes backup for the "homes.restore" operation, which reads it from beside
+# the Quasar install (EssentialsHomesBackup, test identity). Written on every
+# run, because the tests overwrite it with "homes.backup".
+backups="$DATA_DIR/essentials-homes-backups-test"
+mkdir -p "$backups"
+cp "$IMAGE_DIR/seed/homes-backup.json" "$backups/essentials-homes-backup-$SERVER_ID.json"
+
+log "Done"

@@ -1,0 +1,7 @@
+{
+  "Choice": "self",
+  "SetupCompleted": true,
+  "PanelId": "",
+  "InstallationSecret": "test-installation-secret",
+  "LocalProxySecret": "test-local-proxy-secret"
+}

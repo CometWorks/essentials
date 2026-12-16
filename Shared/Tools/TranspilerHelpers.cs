@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -10,6 +9,7 @@ using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Text;
 using HarmonyLib;
+using static Shared.Tools.SharedText;
 
 namespace Shared.Tools;
 
@@ -85,7 +85,7 @@ public static class TranspilerHelpers
     public static void RemoveFieldInitialization(this List<CodeInstruction> il, string name)
     {
         var i = il.FindIndex(ci =>
-            ci.opcode == OpCodes.Stfld && ci.operand is FieldInfo fi && fi.Name.Contains(name)
+            ci.opcode == OpCodes.Stfld && ci.operand is FieldInfo fi && ContainsOrdinal(fi.Name, name)
         );
         if (i < 2)
             throw new CodeInstructionNotFound(
@@ -100,7 +100,7 @@ public static class TranspilerHelpers
 
     public static string Hash(this List<CodeInstruction> il)
     {
-        return il.HashInstructions().CombineHashCodes().ToString("x8");
+        return il.HashInstructions().CombineHashCodes().ToString("x8", CultureInfo.InvariantCulture);
     }
 
     public static void VerifyCodeHash(
@@ -112,18 +112,19 @@ public static class TranspilerHelpers
         var actual = il.Hash();
         if (actual != expected)
         {
-            throw new Exception(
+            throw new InvalidOperationException(
                 $"Detected code change in {patchedMethod.Name}: expected {expected}, actual {actual}"
             );
         }
     }
 
+#if DEBUG
     private static string FormatCode(this List<CodeInstruction> il)
     {
         var sb = new StringBuilder();
 
         var hash = il.Hash();
-        sb.Append($"// {hash}\r\n");
+        sb.Append("// ").Append(hash).Append("\r\n");
 
         foreach (var ci in il)
         {
@@ -139,13 +140,15 @@ public static class TranspilerHelpers
         var sb = new StringBuilder();
 
         foreach (var label in ci.labels)
-            sb.Append($"L{label.GetHashCode()}:\r\n");
+            sb.Append('L')
+                .Append(label.GetHashCode().ToString(CultureInfo.InvariantCulture))
+                .Append(":\r\n");
 
         if (ci.blocks.Count > 0)
         {
             var formattedBlocks = string.Join(", ", ci.blocks.Select(b => $"EX_{b.blockType}"));
-            sb.Append("[");
-            sb.Append(formattedBlocks.Replace("Block", ""));
+            sb.Append('[');
+            sb.Append(ReplaceOrdinal(formattedBlocks, "Block", ""));
             sb.Append("]\r\n");
         }
 
@@ -186,13 +189,13 @@ public static class TranspilerHelpers
         switch (argument)
         {
             case Label label:
-                return $"L{label.GetHashCode()}";
+                return Inv($"L{label.GetHashCode()}");
 
             case Label[] labels:
-                return string.Join(", ", labels.Select(l => $"L{l.GetHashCode()}").ToArray());
+                return string.Join(", ", labels.Select(l => Inv($"L{l.GetHashCode()}")).ToArray());
 
             case LocalBuilder localBuilder:
-                return $"{localBuilder.LocalIndex} ({localBuilder.LocalType})";
+                return Inv($"{localBuilder.LocalIndex} ({localBuilder.LocalType})");
 
             case string s:
                 return s.ToLiteral();
@@ -211,6 +214,7 @@ public static class TranspilerHelpers
 #endif
         }
     }
+#endif
 
     public static void RecordOriginalCode(
         this List<CodeInstruction> il,
@@ -299,7 +303,7 @@ public static class TranspilerHelpers
     {
         var clone = ci.Clone();
         clone.labels = ci.labels.ToList();
-        clone.blocks = ci.blocks.Select(b => new ExceptionBlock(b.blockType, b.catchType)).ToList();
+        clone.blocks = ci.blocks.ConvertAll(b => new ExceptionBlock(b.blockType, b.catchType));
         return clone;
     }
 
@@ -309,7 +313,6 @@ public static class TranspilerHelpers
     }
 }
 
-[SuppressMessage("ReSharper", "UnusedMember.Global")]
 public class CodeInstructionNotFound : Exception
 {
     public CodeInstructionNotFound() { }

@@ -5,7 +5,7 @@
     <Id>DF09925B-6D53-41F2-899C-CA6214B5DD6F</Id>
 
     <!-- GitHub repository ID -->
-    <RepoId>OwendB1/SE-Essentials</RepoId>
+    <RepoId>CometWorks/essentials</RepoId>
 
     <!-- The name of your plugin that will appear in the plugin list -->
     <FriendlyName>Essentials</FriendlyName>
@@ -14,24 +14,26 @@
     <Author>OwendB</Author>
 
     <!-- Optional tooltip for the plugin in the plugin list -->
-    <Tooltip>Quality-of-life admin and player essentials</Tooltip>
+    <Tooltip>Quality-of-life admin and player essentials with a native Quasar UI</Tooltip>
 
     <!-- Optional plugin description. If omitted, this will be the same as the Tooltip. 1000 characters max. -->
     <Description>
         Essentials is a Magnetar server plugin for Space Engineers dedicated servers
-        that bundles a broad set of quality-of-life and admin tools, all configured
-        through the Magnetar PluginSdk with the config UI rendered by Quasar.
+        that bundles quality-of-life and admin tools under one command family:
+        !ess for players, !ess admin for moderators and above, and the player
+        short roots !fixship and !stone.
 
-        It adds ship repair (!fixship), PCU and ownership transfer and inspection
-        (!transfer, !pcu), economy management with player-to-player payments (!econ),
-        bulk block enable/disable/removal (!blocks) and auto-commands.
+        It adds ship repair and ownership transfer (!ess fixship), PCU and ownership
+        tools (!ess pcu, !ess transfer), economy management (!ess econ), bulk block
+        changes (!ess blocks), homes with cooldowns, combat restrictions and rank
+        limits, MOTD and info commands, automatic backpack cleanup, suit refill,
+        configurable auto commands with voting, command permissions for players,
+        game roles and Discord roles, and a filtered log relay for the Quasar bot.
 
-        Server features include a customizable MOTD with optional Steam overlay links,
-        stopping all ships on startup, automatic empty-backpack cleanup, owned-grid GPS
-        listing, and optional matchmaking tag filtering. Harmony patches are guarded
-        with the EnsureCode attribute so they fail-safe when Space Engineers ships an
-        update that changes patched methods.
-
+        The companion Quasar plugin provides the native admin UI, the /essentials
+        Discord command and the log relay. Server config is stored under
+        UserData/Essentials/ and a legacy config can be imported with
+        !ess admin importconfig.
     </Description>
 
     <!-- Only source code in the Directory entries listed in SourceDirectories is compiled. Exclude any test projects or similar. -->

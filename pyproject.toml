@@ -1,7 +1,7 @@
 [project]
 name = "essentials-tests"
 version = "0.1.0"
-description = "In game tests of the Essentials plugin on a Magnetar server, driven through the Remote plugin"
+description = "Checks of the Essentials plugin that need no game"
 requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.27",
@@ -11,8 +11,15 @@ dependencies = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# Keeps the tests of an xdist_group on one worker when run with -n
-addopts = "--dist loadgroup"
+# The Docker end-to-end suite (tests/e2e, which includes the browser tests in
+# tests/e2e/ui) needs a running server: it is run by tests/docker/run.ps1 or
+# run.sh, not by a plain pytest. The in-game suite in tests/in-game needs the
+# Remote/DirectTransport workspaces and a game client; run it explicitly.
+addopts = "--ignore=tests/e2e --ignore=tests/in-game"
+markers = [
+    "e2e: Docker end-to-end test, run through tests/docker",
+    "ui: browser test of the Essentials page (Playwright and axe), run through tests/docker",
+]
 
 [tool.uv]
 package = false

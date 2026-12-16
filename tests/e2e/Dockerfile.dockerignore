@@ -1,0 +1,9 @@
+# Build context of tests/e2e/Dockerfile: the repository root. Only the files
+# the Dockerfile copies go in.
+*
+!tests/__init__.py
+!tests/expect.py
+!tests/e2e
+!Docs/Commands.md
+**/__pycache__
+tests/e2e/Dockerfile*

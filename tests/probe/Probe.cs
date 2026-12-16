@@ -36,6 +36,8 @@ using VRage.Plugins;
 using VRage.Voxels;
 using VRageMath;
 
+[assembly: AssemblyVersion("1.0.0.0")]
+
 namespace EssentialsProbe;
 
 // Test hooks of the Essentials suite: the state of the world on the server, the
