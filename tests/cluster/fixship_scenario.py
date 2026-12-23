@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import subprocess
 import sys
@@ -315,24 +316,34 @@ def run(bench) -> None:
     bench.check("an unknown name", reply == "Grid not found", reply)
 
     base = "Lunar Drone Hub [SRV]"
-    names: set[str] = set()
     mining = ""
+
+    def lock_bases() -> set[str]:
+        """Locks the mining hub to the base, returns the names of the grids there. A running base
+        unlocks it again on its own after a while, and one of its small grids comes apart.
+        """
+        snapshot = drivers[home].snapshot()
+        for (kind, grid, cell), state in snapshot.links.items():
+            if mining and kind == "C" and grid.startswith(mining) and not state[0]:
+                drivers[home].probe(
+                    "lockat", snapshot.of(grid).entity_id, *cell.split(",")
+                )
+        time.sleep(1)
+        center = snapshot.of(f"{base}#1").position
+        return {
+            g.name
+            for g in snapshot.places.values()
+            if math.dist(g.position, center) < KM
+        }
+
     if OPTIONS.blueprint:
         path = OPTIONS.blueprint.resolve()
-        names = {e.text for e in ET.parse(path).getroot().iter("DisplayName") if e.text}
+        names = (e.text or "" for e in ET.parse(path).getroot().iter("DisplayName"))
         mining = next((n for n in names if "Mining Hub" in n), "")
         drivers[home].spawn_file(path)
         adopted(home, base)
         time.sleep(5)
-        if mining:
-            snapshot = drivers[home].snapshot()
-            for (kind, grid, cell), state in snapshot.links.items():
-                if kind == "C" and grid.startswith(mining) and not state[0]:
-                    drivers[home].probe(
-                        "lockat", snapshot.of(grid).entity_id, *cell.split(",")
-                    )
-            time.sleep(2)
-        fix("base on the own node", base, home, names, 3, mining)
+        fix("base on the own node", base, home, lock_bases(), 3, mining)
 
     partition = _client_partition(_partitions(bench, home))
     bench.record("handover", _move_unit(bench, partition, other, timeout=300))
@@ -352,7 +363,7 @@ def run(bench) -> None:
         {"NearCrane", "NearCraneTop"},
     )
     if OPTIONS.blueprint:
-        fix("base on the other node", base, home, names, 3, mining)
+        fix("base on the other node", base, home, lock_bases(), 3, mining)
 
     admin_mode(False)
     reply = say("!fixship NearCrane")
