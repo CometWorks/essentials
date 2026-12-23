@@ -358,7 +358,10 @@ public sealed class ProbeCommands : CommandModule
         return Ok("spawn", string.Join(" ", ids));
     }
 
-    [Command("links", "Writes every grid, block and link of the world to a file in the data folder.")]
+    [Command(
+        "links",
+        "Writes every grid, block and link of the world to a file in the data folder."
+    )]
     [Permission(MyPromoteLevel.Admin)]
     public string DumpLinks(string file)
     {
@@ -407,6 +410,59 @@ public sealed class ProbeCommands : CommandModule
             new Vector3D(x, y, z) - half
         );
         return Ok("planet", (planet?.EntityId ?? 0).ToString(CultureInfo.InvariantCulture));
+    }
+
+    [Command("ground", "The point of the planet's surface nearest to a point.")]
+    [Permission(MyPromoteLevel.Admin)]
+    public string Ground(double x, double y, double z)
+    {
+        var point = new Vector3D(x, y, z);
+        MyPlanet planet = MyGamePruningStructure.GetClosestPlanet(point);
+        return Ok(
+            "ground",
+            planet == null ? "none" : V(planet.GetClosestSurfacePointGlobal(point))
+        );
+    }
+
+    [Command("remove", "Closes a grid.")]
+    [Permission(MyPromoteLevel.Admin)]
+    public string Remove(long gridId)
+    {
+        MyEntities.GetEntityById(gridId)?.Close();
+        return Ok("remove", "done");
+    }
+
+    [Command("build", "Adds a block to a grid and gives its entity id.")]
+    [Permission(MyPromoteLevel.Admin)]
+    public string Build(
+        long gridId,
+        string type,
+        string subtype,
+        int x,
+        int y,
+        int z,
+        string forward,
+        string up,
+        long owner
+    )
+    {
+        var builder = (MyObjectBuilder_CubeBlock)
+            MyObjectBuilderSerializerKeen.CreateNewObject(
+                MyObjectBuilderType.Parse("MyObjectBuilder_" + type),
+                subtype
+            );
+        builder.EntityId = MyEntityIdentifier.AllocateId();
+        builder.Min = new Vector3I(x, y, z);
+        builder.BlockOrientation = new SerializableBlockOrientation(
+            (Base6Directions.Direction)Enum.Parse(typeof(Base6Directions.Direction), forward),
+            (Base6Directions.Direction)Enum.Parse(typeof(Base6Directions.Direction), up)
+        );
+        builder.Owner = builder.BuiltBy = owner;
+        IMySlimBlock block = ((IMyCubeGrid)MyEntities.GetEntityById(gridId)).AddBlock(
+            builder,
+            false
+        );
+        return Ok("build", block == null ? "no" : $"{block.FatBlock?.EntityId ?? 0}");
     }
 
     [Command("creative", "Switches a player's creative tools (Alt+F10) on the server.")]

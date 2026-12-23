@@ -46,6 +46,9 @@ KINDS = {
     "projector": ("Projector", "LargeProjector", "<Enabled>true</Enabled>"),
     "store": ("StoreBlock", "StoreBlock", ""),
     "stator": ("MotorStator", "LargeStator", "<Enabled>true</Enabled>"),
+    "connector": ("ShipConnector", "Connector", "<Enabled>true</Enabled>"),
+    "gear": ("LandingGear", "LargeBlockLandingGear", "<Enabled>true</Enabled>"),
+    "plate": ("LandingGear", "LargeBlockMagneticPlate", "<Enabled>true</Enabled>"),
     "small_reactor": ("Reactor", "SmallBlockSmallGenerator", "<Enabled>true</Enabled>"),
 }
 
@@ -67,6 +70,7 @@ class Grid:
         size: str = "Large",
         owner: int = PLAYER_A,
         slab=(5, 1, 5),
+        velocity=(0, 0, 0),
     ):
         self.name = name
         self.position = position
@@ -81,6 +85,7 @@ class Grid:
             for c in itertools.product(*(range(n) for n in slab))
         ]
         self.slab = slab
+        self.velocity = velocity
 
     @property
     def cell_m(self) -> float:
@@ -96,6 +101,7 @@ class Grid:
         share: str = "None",
         extra: str = "",
         forward: str = "Forward",
+        up: str = "Up",
     ) -> int:
         """Adds a functional block and returns its entity id. The block is
         known by `name` (default: its kind) in self.blocks."""
@@ -111,6 +117,7 @@ class Grid:
                 built_by=owner,
                 entity_id=entity_id,
                 forward=forward,
+                up=up,
                 extra=default + f"<ShareMode>{share}</ShareMode>" + extra,
             )
         )
@@ -137,7 +144,8 @@ class Grid:
             + world.vec("Forward", (0, 0, -1))
             + world.vec("Up", (0, 1, 0))
             + "</PositionAndOrientation>"
-            f"<GridSizeEnum>{self.size}</GridSizeEnum>"
+            + world.vec("LinearVelocity", self.velocity)
+            + f"<GridSizeEnum>{self.size}</GridSizeEnum>"
             f"<CubeBlocks>{''.join(self._xml)}</CubeBlocks>"
             f"<IsStatic>{str(self.static).lower()}</IsStatic>"
             f"<IsUnsupportedStation>{str(self.static).lower()}</IsUnsupportedStation>"
