@@ -403,7 +403,8 @@ public sealed class ProbeCommands : CommandModule
         Lock(
             (MyEntities.GetEntityById(gridId) as MyCubeGrid)
                 ?.GetCubeBlock(new Vector3I(x, y, z))
-                ?.FatBlock?.EntityId ?? 0
+                ?.FatBlock?.EntityId
+                ?? 0
         );
 
     [Command("planet", "Makes a planet around a point.")]
