@@ -11,6 +11,8 @@ Essentials has these checks. The unit, region, static and Docker checks run on a
 | Shell lint | every `*.sh` and `tests/docker/scripts/e2e-prepare` | `shellcheck`, or Docker | `bash scripts/shellcheck.sh` |
 | Docker end-to-end suite | `tests/e2e`, `tests/e2e/ui`, `tests/docker` | Docker with Linux containers, nothing else | `./tests/docker/run.ps1` or `bash tests/docker/run.sh` |
 | In-game suite | `tests/in-game` | A game client, the `se` workspace, Remote and DirectTransport | `uv run pytest tests/in-game -n 6` |
+| Ship fixer links | `tests/in-game/test_shipfixer_links.py` | As above, without a game client | `uv run pytest tests/in-game/test_shipfixer_links.py` |
+| Ship fixer on a cluster | `tests/cluster/fixship_scenario.py` | A `cluster` checkout with its test bench set up | `python tests/cluster/fixship_scenario.py <cluster checkout>` with the bench's virtualenv |
 
 `scripts/test.ps1` (Windows) and `scripts/test.sh` (Linux) lint the shell scripts, build the
 solution and run the unit tests, the region tests and the static checks.
