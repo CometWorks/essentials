@@ -36,8 +36,6 @@ ROOT_TITLES = {
     "eprobe": "EssentialsProbe",
     "stone": "Stone Cleanup",
     "fixship": "Essentials",
-    "fixshipmod": "Essentials",
-    "fixshipmodid": "Essentials",
     "reload": "Essentials",
 }
 NO_PERMISSION = "You do not have permission to use that command."

@@ -12,7 +12,6 @@ import time
 import links
 import prefabs
 import pytest
-import rig
 import session
 import world
 from session import SERVER, offset

@@ -39,7 +39,7 @@ and has nine tabs:
 | Server | **MOTD** | Connect messages and the Steam-overlay URL, with new-user variants. |
 | Server | **Cleanup** | Empty-backpack limit and grid look notifications. |
 | Server | **PCU Tools** | PCU transfer limit checking (BlockLimits integration). |
-| Server | **Ship Fixer** | `fixship` cooldown, confirmation window, transfer switch, safe spawn and projector behaviour. Pilots are always ejected. |
+| Server | **Ship Fixer** | `fixship` cooldown, confirmation window, transfer switch, safe spawn and projector behaviour. Pilots are always ejected. Admin mode (Alt+F10) skips the cooldown, the confirmation and the ownership check. |
 | Server | **Admin Tools** | Suit refill. |
 | Players | **Homes** | Player homes, cooldown, combat block, per-rank limits and admin commands. |
 | Players | **Permissions** | Master switch and player, game-role and Discord-role command rules. |
@@ -145,7 +145,8 @@ the occupants of the grid named:
 - `admin transfer`, `forcetransfer`, `transferowner` and `transfernobody`,
   `transferownernobody` (the owners the grid is taken from), and `admin fixship`,
   `admin fixship id`, `admin fixship transfer` and `admin fixship forcetransfer`
-  (whoever sits in the grid, and for the transfers its owners).
+  (whoever sits in the grid, and for the transfers its owners). `fixship` with admin mode
+  on follows the same rule.
 - `admin makeship` and `admin makestation` (the owners of the grids that would be
   converted), `admin unprotect` and `admin protect ... -allowDamage` (the owners and
   occupants of the grids that would stop blocking damage; `protect` without

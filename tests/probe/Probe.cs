@@ -397,6 +397,15 @@ public sealed class ProbeCommands : CommandModule
         }
     }
 
+    [Command("lockat", "Locks the connector or landing gear at a grid's cell.")]
+    [Permission(MyPromoteLevel.Admin)]
+    public string LockAt(long gridId, int x, int y, int z) =>
+        Lock(
+            (MyEntities.GetEntityById(gridId) as MyCubeGrid)
+                ?.GetCubeBlock(new Vector3I(x, y, z))
+                ?.FatBlock?.EntityId ?? 0
+        );
+
     [Command("planet", "Makes a planet around a point.")]
     [Permission(MyPromoteLevel.Admin)]
     public string Planet(string generator, float diameter, double x, double y, double z)
