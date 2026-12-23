@@ -13,8 +13,10 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import rig
+if TYPE_CHECKING:
+    import rig
 
 # steam id, identity id, promote level, name; steam id 0 is the server console
 CONSOLE = (0, 0, "Owner", "Server")
@@ -161,6 +163,8 @@ class Driver:
         return reply.split(": ", 1)[1]
 
     def configure(self, **options) -> None:
+        import rig  # Claims a test slot, which the cluster scenario doesn't need
+
         self.server.probe_cfg.write_text(rig.plugin_config(**options), encoding="utf-8")
         assert self.run("!eprobe reload") == "Probe: config reloaded"
 
