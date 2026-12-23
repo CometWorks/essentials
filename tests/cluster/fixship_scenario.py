@@ -144,6 +144,18 @@ def run(bench) -> None:
             "<ShipFixerCooldownInSeconds>600</ShipFixerCooldownInSeconds></PluginConfig>\n",
             encoding="utf-8",
         )
+        # Each grid pasted in the background enters the world on its own, which used to part them
+        performance = data / "Performance.cfg"
+        text = (
+            performance.read_text(encoding="utf-8")
+            if performance.exists()
+            else '<?xml version="1.0"?>\n<PerformanceConfig></PerformanceConfig>'
+        )
+        end = text.rindex("</")
+        performance.write_text(
+            f"{text[:end]}  <BackgroundGridInit>true</BackgroundGridInit>\n{text[end:]}",
+            encoding="utf-8",
+        )
     cluster.start(PROCESSES)
     cluster.wait_ready(nodes=PROCESSES)
     for node in NODES:
@@ -164,9 +176,7 @@ def run(bench) -> None:
     home = wait_until(client_node, 120, "the client's partition")
     other = NODES[1 - NODES.index(home)]
     here = tuple(api.get_character()["position"])
-    admin_id = int(
-        cluster.node(home, f"/respawn-test-player?userId={CLIENT_ID}")["identityId"]
-    )
+    admin = f"Bench-{CLIENT_ID % 10000:04d}"  # As the bench names its clients
 
     def replies() -> set:
         """Chat lines on the HUD, where the replies to commands show up"""
@@ -269,18 +279,16 @@ def run(bench) -> None:
             if n != node and drivers[n].probe("named", f'"{name}"').strip()
         ]
         bench.check(f"{label}: no copy on another node", not gone, str(gone))
-        log = driver.server.data / "SpaceEngineersDedicated.log"
         driver.probe("flushlog")
         used = [
             line
-            for path in (log, driver.server.log)
-            if path.exists()
+            for path in driver.server.data.glob("SpaceEngineersDedicated*.log")
             for line in path.read_text(errors="replace").splitlines()
             if "used ShipFixer on Grid " + name in line
         ]
         bench.check(
             f"{label}: {node} logged who fixed it",
-            bool(used) and all("Player Server " not in line for line in used),
+            bool(used) and all(f"Player {admin} used" in line for line in used),
             str(used[-1:]),
         )
 
@@ -349,7 +357,6 @@ def run(bench) -> None:
     admin_mode(False)
     reply = say("!fixship NearCrane")
     bench.check("admin mode off again: refused", reply == OTHER_OWNER, reply)
-    bench.record("admin", {"identity": admin_id})
 
 
 run.regular_nodes = 2
