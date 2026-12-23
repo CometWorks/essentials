@@ -11,6 +11,7 @@ using Sandbox.Game.World;
 using Sandbox.ModAPI;
 using ServerPlugin;
 using ServerPlugin.Features.Grids;
+using VRage;
 using VRage.Game;
 using VRage.Game.Entity;
 using VRage.Game.ModAPI;
@@ -490,12 +491,23 @@ public sealed class ShipFixerCore
             grids[i] = built[i].CallInitEntity().Entity;
         }
 
-        // The game thread waits for the workers, as it does each frame for grids built in parallel
-        if (parallel)
-            Parallel.For(0, grids.Length, Build);
-        else
-            for (int i = 0; i < grids.Length; i++)
-                Build(i);
+        // Building a grid switches its thread to an entity list of its own, for good. The game thread
+        // builds too, so it gets its list back, or it and the workers would see different entities.
+        MyEntityIdentifier.PrepareSwapData();
+        MyEntityIdentifier.SwapPerThreadData();
+        try
+        {
+            // The game thread waits for the workers, as it does each frame for grids built in parallel
+            if (parallel)
+                Parallel.For(0, grids.Length, Build);
+            else
+                for (int i = 0; i < grids.Length; i++)
+                    Build(i);
+        }
+        finally
+        {
+            MyEntityIdentifier.ClearSwapDataAndRestore();
+        }
 
         if (grids.All(grid => grid != null))
             return built;

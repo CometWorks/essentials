@@ -80,6 +80,7 @@ def fix(driver, name: str, times: int = 2, moved_m: float = links.MOVED_M):
     before = driver.snapshot()
     held = tuple(len(before.linked(kind)) for kind in "MCL")
     command = f'!ess admin fixship "{name}"'
+    last = before
     for _ in range(times):
         assert driver.run(command).startswith("Are you sure")
         watch = driver.watch(WATCHED_TICKS)
@@ -91,6 +92,13 @@ def fix(driver, name: str, times: int = 2, moved_m: float = links.MOVED_M):
         assert not changed, "\n".join(changed)
         ids = {key: after.of(key).entity_id for key in after.places}
         assert ids[f"{name}#1"] != before.of(f"{name}#1").entity_id
+        # The game's entity list is right on every thread: the old grids are off it, the new ones on it
+        for key, new_id in ids.items():
+            old_id = last.of(key).entity_id
+            assert driver.probe("registered", new_id) == "True True"
+            if old_id != new_id:
+                assert driver.probe("registered", old_id) == "False False"
+        last = after
     return before, after
 
 

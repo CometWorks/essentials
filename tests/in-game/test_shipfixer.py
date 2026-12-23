@@ -255,6 +255,7 @@ def test_admin_mode_off_leaves_the_rules_for_players(game, admin_mode):
     other = prefabs.Grid(
         "Other", (0, 0, -80), static=False, slab=(3, 1, 3), owner=world.PLAYER_B
     )
+    other.add("battery", (1, 1, 1))  # Armor alone has no owner
     game.spawn(other)
     admin_mode(False)
     assert (
@@ -337,7 +338,8 @@ def test_admin_mode_and_the_rank_of_whoever_sits_in_the_grid(game, admin_mode):
     seat = g.add("seat", (1, 1, 1))
     game.spawn(g)
     game.b.sit(g.world_of((1, 1, 1)), seat)
-    game.a.probe("promote", game.b.steam_id, "Owner")
+    owner = game.a.probe("promote", game.b.steam_id, "Owner")
+    assert owner == "Probe promote: Owner"
     assert "fix a grid occupied by" in game.a.command("!fixship Bus")
     assert game.exists(g)
     game.a.probe("promote", game.b.steam_id, "None")

@@ -169,9 +169,10 @@ def run(bench) -> None:
     )
 
     def replies() -> set:
+        """Chat lines on the HUD, where the replies to commands show up"""
         return {
-            (m.get("Sender"), m.get("Text"), m.get("Sequence"))
-            for m in api.get_chat_messages().get("messages") or []
+            (m.get("sender"), m.get("text"), m.get("timestamp"))
+            for m in api.get_chat_messages().get("hud") or []
         }
 
     def say(command: str) -> str:

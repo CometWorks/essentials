@@ -139,7 +139,11 @@ public sealed class ProbeCommands : CommandModule
         foreach (
             string name in new[]
             {
-                "EssentialsModule",
+                "HomeInfoCommands",
+                "GridWorkflowCommands",
+                "EntityGridMaintenanceCommands",
+                "PcuTransferCommands",
+                "MaintenanceConfirmationStore",
                 "ShipFixerCommands",
                 "StoneCommand",
                 "ChatMuteService",
@@ -161,10 +165,7 @@ public sealed class ProbeCommands : CommandModule
         File.Delete(Path.Combine(MyFileSystem.UserDataPath, "Essentials.Homes.xml"));
 
         object executor = Get(Plugin, "AutoCommands");
-        foreach (object sequence in (IList)Get(executor, "running"))
-            sequence.GetType().GetMethod("ForceComplete").Invoke(sequence, null);
-        ((IList)Get(executor, "running")).Clear();
-        ((IDictionary)Get(executor, "schedules")).Clear();
+        ((IDictionary)Get(executor, "runtimes")).Clear();
         executor.GetType().GetMethod("ResetVoteState").Invoke(executor, null);
 
         object notices = Get(Plugin, "cleanupLookNotifications");
@@ -356,6 +357,25 @@ public sealed class ProbeCommands : CommandModule
         }
 
         return Ok("spawn", string.Join(" ", ids));
+    }
+
+    [Command(
+        "registered",
+        "Whether the game thread and a worker thread find an entity by its id, closed ones included."
+    )]
+    [Permission(MyPromoteLevel.Admin)]
+    public string Registered(long id)
+    {
+        bool worker = false;
+        var thread = new System.Threading.Thread(() =>
+            worker = MyEntityIdentifier.GetEntityById(id, allowClosed: true) != null
+        );
+        thread.Start();
+        thread.Join();
+        return Ok(
+            "registered",
+            $"{MyEntityIdentifier.GetEntityById(id, allowClosed: true) != null} {worker}"
+        );
     }
 
     [Command(
@@ -773,7 +793,11 @@ public sealed class ProbeCommands : CommandModule
     [Permission(MyPromoteLevel.Admin)]
     public string Promote(ulong steamId, MyPromoteLevel level)
     {
-        MySession.Static.SetUserPromoteLevel(steamId, level);
+        // The game refuses to make anyone an Owner, which the server's administrators are
+        if (level == MyPromoteLevel.Owner)
+            MySession.Static.PromotedUsers[steamId] = level;
+        else
+            MySession.Static.SetUserPromoteLevel(steamId, level);
         return Ok("promote", MySession.Static.GetUserPromoteLevel(steamId).ToString());
     }
 
