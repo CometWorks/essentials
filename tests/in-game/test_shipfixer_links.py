@@ -37,8 +37,13 @@ def server():
 
 
 @pytest.fixture(params=[True, False], ids=["parallel", "serial"])
-def driver(server, request):
-    server.configure(ShipFixerInParallel=request.param)
+def parallel(request):
+    return request.param
+
+
+@pytest.fixture
+def driver(server, parallel):
+    server.configure(ShipFixerInParallel=parallel)
     server.probe("clear")
     return server
 
@@ -220,6 +225,39 @@ def test_landing_gear_stays_locked_to_the_ground(driver, pole):
     settle(driver)
     before, _ = fix(driver, "Lander")
     assert [v[2] for v in before.linked("L").values()] == ["voxel"]
+
+
+def test_docked_ships_can_be_fixed_along(driver, parallel):
+    driver.configure(ShipFixerInParallel=parallel, ShipFixerIncludeConnectorDocked=True)
+    dock = prefabs.Grid("Dock", (0, 0, -300), slab=(7, 1, 7), owner=world.PLAYER_A)
+    dock.add("battery", (0, 1, 0))
+    dock.add("connector", (3, 1, 3), forward="Up", up="Forward", share="All")
+    guest = ship("Guest", offset(dock.position, 5, 7.5, 5), owner=world.PLAYER_B)
+    guest.add("connector", (1, -1, 1), forward="Down", up="Forward", share="All")
+    spawn(driver, dock, guest)
+    lock(driver, guest.blocks["connector"])
+    settle(driver)
+    before, after = fix(driver, "Guest")
+    assert not same_grid(before, after, "Dock")
+
+
+def test_a_transfer_keeps_the_links(driver, parallel):
+    """Every block of the ship and its subgrids changes hands, and they stay together"""
+    driver.configure(ShipFixerInParallel=parallel, ShipFixerTransferForceEnabled=True)
+    base = prefabs.Grid("Crane", (0, 0, -200), owner=world.PLAYER_B)
+    base.add("stator", (2, 1, 2), extra="<RotorLock>true</RotorLock>")
+    base.add("cargo", (0, 1, 0), owner=world.PLAYER_C)
+    spawn(driver, base)
+    build_arm(driver, base)
+    before = settle(driver)
+    command = f"!ess admin fixship forcetransfer {world.PLAYER_A} Crane"
+    assert driver.run(command).startswith("Are you sure")
+    assert driver.run(command) == "Ship was fixed!"
+    after = driver.snapshot(before)
+    assert after.links == before.links
+    for g in after.places.values():
+        assert {b[3] for b in g.blocks.values()} == {str(world.PLAYER_A)}
+        assert {b[1] for b in g.blocks.values()} <= {str(world.PLAYER_A), "0"}
 
 
 def test_a_docked_ship_keeps_up_with_a_moving_carrier(driver):
