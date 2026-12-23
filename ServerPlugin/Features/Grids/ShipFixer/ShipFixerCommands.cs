@@ -56,7 +56,13 @@ internal static class ShipFixerCommands
             return;
         }
 
-        if (!CheckCommandCooldown(ShipFixerPlayerKey(context), out int remainingSeconds))
+        // Admin mode fixes any grid at once: no owner check, no cooldown, no question. Taking the
+        // grid over stays with the rules for players.
+        bool adminMode = transferToIdentityId == 0 && InAdminMode(context.Caller);
+        if (
+            !adminMode
+            && !CheckCommandCooldown(ShipFixerPlayerKey(context), out int remainingSeconds)
+        )
         {
             Plugin.Instance.Log.Info(
                 Inv($"Cooldown for Player {player.DisplayName} still running! {remainingSeconds} seconds remaining!")
@@ -65,7 +71,8 @@ internal static class ShipFixerCommands
             return;
         }
 
-        long playerId = context.Caller.IdentityId;
+        // 0: any owner, as in the admin commands
+        long playerId = adminMode ? 0 : context.Caller.IdentityId;
         MyCharacter character = null;
         if (string.IsNullOrWhiteSpace(gridName))
         {
@@ -80,7 +87,8 @@ internal static class ShipFixerCommands
 
             gridName = "nogrid";
         }
-        else if (OnAnotherNode(playerId, gridName, 0))
+        // Without a question to answer, a grid of the same name on another node has to be ruled out
+        else if (adminMode ? ShipFixerCluster.Routes : OnAnotherNode(playerId, gridName, 0))
         {
             if (transferToIdentityId != 0)
             {
@@ -88,7 +96,15 @@ internal static class ShipFixerCommands
                 return;
             }
 
-            FixRemote(context, ShipFixerPlayerKey(context), playerId, gridName, 0, true);
+            FixRemote(
+                context,
+                ShipFixerPlayerKey(context),
+                playerId,
+                gridName,
+                0,
+                playerCommand: true,
+                adminMode
+            );
             return;
         }
 
@@ -97,14 +113,9 @@ internal static class ShipFixerCommands
             + (transferToIdentityId != 0 ? Inv($":transfer:{transferToIdentityId}:{force}") : "");
 
         if (
-            !CheckConfirmation(
-                context,
-                confirmationKey,
-                playerId,
-                gridName,
-                character,
-                0
-            )
+            adminMode
+                ? !AdminMayGoAhead(context, gridName, character, 0, 0)
+                : !CheckConfirmation(context, confirmationKey, playerId, gridName, character, 0)
         )
             return;
 
@@ -115,19 +126,22 @@ internal static class ShipFixerCommands
                     ? ShipFixerCoreInstance.FixShip(
                         character,
                         playerId,
+                        UserName(context.Caller),
                         transferToIdentityId,
                         force
                     )
                     : ShipFixerCoreInstance.FixShip(
                         playerId,
                         gridName,
+                        UserName(context.Caller),
+                        0,
                         transferToIdentityId,
                         force
                     );
 
             WriteResponse(context, result);
 
-            if (result == ShipFixerResult.ShipFixed)
+            if (result == ShipFixerResult.ShipFixed && !adminMode)
             {
                 Plugin.Instance.Log.Info($"Cooldown for Player {player.DisplayName} started!");
                 StartCommandCooldown(ShipFixerPlayerKey(context));
@@ -190,6 +204,7 @@ internal static class ShipFixerCommands
                 ShipFixerCoreInstance.FixShip(
                     character,
                     0,
+                    UserName(context.Caller),
                     transferToIdentityId,
                     force
                 )
@@ -248,7 +263,14 @@ internal static class ShipFixerCommands
         {
             WriteResponse(
                 context,
-                ShipFixerCoreInstance.FixShip(0, gridId, "nogrid", transferToIdentityId, force)
+                ShipFixerCoreInstance.FixShip(
+                    0,
+                    "nogrid",
+                    UserName(context.Caller),
+                    gridId,
+                    transferToIdentityId,
+                    force
+                )
             );
         }
         catch (Exception ex)
@@ -298,7 +320,14 @@ internal static class ShipFixerCommands
         {
             WriteResponse(
                 context,
-                ShipFixerCoreInstance.FixShip(0, gridName, transferToIdentityId, force)
+                ShipFixerCoreInstance.FixShip(
+                    0,
+                    gridName,
+                    UserName(context.Caller),
+                    0,
+                    transferToIdentityId,
+                    force
+                )
             );
         }
         catch (Exception ex)
@@ -309,25 +338,69 @@ internal static class ShipFixerCommands
     }
 
     // On a cluster a grid asked for by name or id that this node doesn't own may be on another node
-    private static bool OnAnotherNode(long playerId, string gridName, long gridId) =>
-        ShipFixerCluster.Routes
-        && ShipFixerCore.FindGridGroupsForPlayer(gridName, playerId, out _, gridId).Count == 0;
+    private static bool OnAnotherNode(long playerId, string gridName, long gridId)
+    {
+        if (!ShipFixerCluster.Routes)
+            return false;
+
+        ShipFixerCore.FindGridGroupsForPlayer(
+            gridName,
+            playerId,
+            out ShipFixerResult result,
+            gridId
+        );
+        return result != ShipFixerResult.OK && result != ShipFixerResult.TooManyGrids;
+    }
+
+    // The creative tools of the Alt+F10 admin menu are on. A creative world gives the right to use
+    // them to everybody, so the rank that opens the menu is asked for as well.
+    private static bool InAdminMode(CommandCaller caller) =>
+        caller.PromoteLevel >= MyPromoteLevel.SpaceMaster
+        && MySession.Static.CreativeToolsEnabled(caller.SteamId);
+
+    internal static string UserName(CommandCaller caller) =>
+        caller.IsConsole ? "Server" : caller.Name;
 
     // The confirmation and the fix of a grid on another node: every node is asked, the one
-    // holding the grid answers, and the fix goes to that grid's id, so it acts only there
+    // holding the grid answers, and the fix goes to that grid's id, so it acts only there.
+    // Admin mode takes both steps with one command, and leaves no cooldown.
     private static void FixRemote(
         CommandContext context,
         string callerKey,
         long playerId,
         string gridName,
         long gridId,
-        bool playerCommand
+        bool playerCommand,
+        bool adminMode = false
     )
     {
+        void Fix(long foundId) =>
+            ShipFixerCluster.Request(
+                true,
+                context.Caller,
+                playerId,
+                gridName,
+                foundId,
+                answer =>
+                {
+                    RespondRemote(context, answer);
+                    if (
+                        playerCommand
+                        && !adminMode
+                        && answer?.Result == ShipFixerResult.ShipFixed
+                    )
+                    {
+                        StartCommandCooldown(callerKey);
+                        ShipFixerCluster.StartCooldownEverywhere(callerKey);
+                    }
+                }
+            );
+
         string confirmationKey = Inv($"{callerKey}:{gridName}:{gridId}:{playerId}");
         DateTime now = DateTime.UtcNow;
         if (
-            RemoteConfirmations.TryGetValue(
+            !adminMode
+            && RemoteConfirmations.TryGetValue(
                 confirmationKey,
                 out (DateTime ExpiresAt, long GridId) pending
             )
@@ -335,28 +408,13 @@ internal static class ShipFixerCommands
         )
         {
             RemoteConfirmations.Remove(confirmationKey);
-            ShipFixerCluster.Request(
-                true,
-                playerId,
-                gridName,
-                pending.GridId,
-                answer =>
-                {
-                    if (!RespondRemote(context, answer))
-                        return;
-
-                    if (playerCommand && answer.Result == ShipFixerResult.ShipFixed)
-                    {
-                        StartCommandCooldown(callerKey);
-                        ShipFixerCluster.StartCooldownEverywhere(callerKey);
-                    }
-                }
-            );
+            Fix(pending.GridId);
             return;
         }
 
         ShipFixerCluster.Request(
             false,
+            context.Caller,
             playerId,
             gridName,
             gridId,
@@ -365,6 +423,12 @@ internal static class ShipFixerCommands
                 if (answer?.Result != ShipFixerResult.OK)
                 {
                     RespondRemote(context, answer);
+                    return;
+                }
+
+                if (adminMode)
+                {
+                    Fix(answer.GridId);
                     return;
                 }
 
@@ -381,16 +445,14 @@ internal static class ShipFixerCommands
         );
     }
 
-    private static bool RespondRemote(CommandContext context, ShipFixerCluster.Answer answer)
+    private static void RespondRemote(CommandContext context, ShipFixerCluster.Answer answer)
     {
         if (answer == null)
-        {
             context.Respond("The other servers of the cluster did not answer. Try again.");
-            return false;
-        }
-
-        WriteResponse(context, answer.Result);
-        return true;
+        else if (answer.Result == ShipFixerResult.Refused)
+            context.Respond(answer.Refusal);
+        else
+            WriteResponse(context, answer.Result);
     }
 
     private static bool CheckConfirmation(
@@ -422,7 +484,7 @@ internal static class ShipFixerCommands
             return false;
         }
 
-        if (AdminRefusal(context, groups, playerId, transferToIdentityId) is string refusal)
+        if (AdminRefusal(context.Caller, groups, playerId, transferToIdentityId) is string refusal)
         {
             context.Respond(refusal);
             return false;
@@ -466,10 +528,10 @@ internal static class ShipFixerCommands
         return ShipFixerCore.FindLookAtGridGroup(character, playerId, out searchResult);
     }
 
-    // The admin forms (no player id) eject whoever sits in the grid, and a transfer takes the grid
+    // The admin forms and admin mode (no player id) eject whoever sits in the grid, and a transfer takes the grid
     // from its owners: neither may land on a player of the same or a higher rank. Null when it may.
-    private static string AdminRefusal(
-        CommandContext context,
+    internal static string AdminRefusal(
+        CommandCaller caller,
         List<MyCubeGrid> groups,
         long playerId,
         long transferToIdentityId
@@ -479,7 +541,7 @@ internal static class ShipFixerCommands
             return null;
 
         return RankProtection.IdentitiesRefusal(
-                context.Caller,
+                caller,
                 RankProtectionTargets.PeopleAboard(groups),
                 "fix a grid occupied by"
             )
@@ -487,7 +549,7 @@ internal static class ShipFixerCommands
                 transferToIdentityId == 0
                     ? null
                     : RankProtection.IdentitiesRefusal(
-                        context.Caller,
+                        caller,
                         RankProtectionTargets.OwnersOf(groups),
                         "transfer a grid owned by"
                     )
@@ -495,7 +557,7 @@ internal static class ShipFixerCommands
     }
 
     // The confirming run of an admin form looks at the grid again: its owners and occupants, or the
-    // caller's rank, may have changed since the question was asked. When the grid cannot be found
+    // caller's rank, may have changed since the question was asked. Admin mode only looks here. When the grid cannot be found
     // any more the fix itself answers, as it always did.
     private static bool AdminMayGoAhead(
         CommandContext context,
@@ -509,7 +571,7 @@ internal static class ShipFixerCommands
         if (groups == null || groups.Count == 0 || searchResult != ShipFixerResult.OK)
             return true;
 
-        if (AdminRefusal(context, groups, 0, transferToIdentityId) is not string refusal)
+        if (AdminRefusal(context.Caller, groups, 0, transferToIdentityId) is not string refusal)
             return true;
 
         context.Respond(refusal);
