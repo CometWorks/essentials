@@ -180,10 +180,10 @@ def run(bench) -> None:
     admin = f"Bench-{CLIENT_ID % 10000:04d}"  # As the bench names its clients
 
     def replies() -> set:
-        """Chat lines on the HUD, where the replies to commands show up"""
+        """Chat lines the client received: a headless client shows none on the HUD"""
         return {
-            (m.get("sender"), m.get("text"), m.get("timestamp"))
-            for m in api.get_chat_messages().get("hud") or []
+            (m.get("Sender"), m.get("Text"), m.get("Sequence"))
+            for m in api.get_chat_messages().get("messages") or []
         }
 
     def say(command: str) -> str:
