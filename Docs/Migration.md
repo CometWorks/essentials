@@ -120,7 +120,6 @@ Stop the server first.
 
 1. The old config is in `UserData/Essentials/Imported/<timestamp>/`. Delete
    `UserData/Essentials/Essentials.cfg` and copy the old file back to `UserData/Essentials.cfg`.
-2. Copy `Essentials.Homes.xml` and `Essentials.KnownSteamIds.txt` from `UserData/Essentials/` back
-   to `UserData/`, or the old version starts without the players' homes and greets everybody as a
-   new player.
+2. Copy `Essentials.Homes.xml` from `UserData/Essentials/` back to `UserData/`, or the old version
+   starts without the players' homes.
 3. Start the old version.
