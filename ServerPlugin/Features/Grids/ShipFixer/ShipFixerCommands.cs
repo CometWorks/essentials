@@ -528,8 +528,9 @@ internal static class ShipFixerCommands
         return ShipFixerCore.FindLookAtGridGroup(character, playerId, out searchResult);
     }
 
-    // The admin forms and admin mode (no player id) eject whoever sits in the grid, and a transfer takes the grid
-    // from its owners: neither may land on a player of the same or a higher rank. Null when it may.
+    // The admin forms and admin mode (no player id) eject whoever sits in the grid, and a transfer
+    // takes the grid from its owners: neither may land on a player of the same or a higher rank.
+    // Null when it may.
     internal static string AdminRefusal(
         CommandCaller caller,
         List<MyCubeGrid> groups,
@@ -557,8 +558,8 @@ internal static class ShipFixerCommands
     }
 
     // The confirming run of an admin form looks at the grid again: its owners and occupants, or the
-    // caller's rank, may have changed since the question was asked. Admin mode only looks here. When the grid cannot be found
-    // any more the fix itself answers, as it always did.
+    // caller's rank, may have changed since the question was asked. Admin mode only looks here.
+    // When the grid cannot be found any more the fix itself answers, as it always did.
     private static bool AdminMayGoAhead(
         CommandContext context,
         string gridName,

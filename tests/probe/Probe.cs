@@ -495,17 +495,6 @@ public sealed class ProbeCommands : CommandModule
         return Ok("build", block == null ? "no" : $"{block.FatBlock?.EntityId ?? 0}");
     }
 
-    [Command("creative", "Switches a player's creative tools (Alt+F10) on the server.")]
-    [Permission(MyPromoteLevel.Admin)]
-    public string Creative(ulong steamId, bool on)
-    {
-        if (on)
-            MySession.Static.CreativeTools.Add(steamId);
-        else
-            MySession.Static.CreativeTools.Remove(steamId);
-        return Ok("creative", MySession.Static.CreativeToolsEnabled(steamId) ? "on" : "off");
-    }
-
     [Command("grid", "A grid on the server.")]
     [Permission(MyPromoteLevel.Admin)]
     public string Grid(long gridId)

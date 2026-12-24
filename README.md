@@ -23,14 +23,15 @@ Version 1.1.3 and later need Space Engineers 1.211.018 or later.
   In a cluster the homes live in the cluster's shared storage, so every node
   sees the same homes.
 - **Ship fixer** — cut/paste a grid to clear physics issues, with cooldowns. The
-  base command (`!fixship` or `!ess fixship`) preserves ownership;
-  `!ess fixship transfer` and the admin forms transfer ownership and PCU.
-  Voxels and stations keep their position; moving ships use a safe spawn search
-  unless `AlwaysRespawnInPlace` is set. Pilots are always ejected. Subgrids,
-  connector locks and landing gear locks are restored in the same tick, and a
-  ship locked to something that isn't fixed keeps its place and speed. An admin
-  with admin mode on (Alt+F10) fixes any grid with one `!fixship`, without a
-  cooldown.
+  base command (`!fixship` or `!ess fixship`) preserves ownership; `!ess fixship
+  transfer`, `!ess admin fixship transfer` and `forcetransfer` also transfer
+  ownership and PCU. Stations and slow ships keep their position; a ship faster
+  than `ShipFixerSpeedThresholdMps` moves to a free spot nearby if its place is
+  taken, unless `ShipFixerAlwaysRespawnInPlace` is set. Pilots are always
+  ejected. Subgrids, connector locks and landing gear locks are restored in the
+  same tick, and a ship locked to something that isn't fixed keeps its place and
+  speed. A Space Master or higher with admin mode on (Alt+F10) fixes any grid
+  with one `!fixship`, without a cooldown.
 - **Command permissions** — per-player, per-game-role and per-Discord-role rules,
   enforced before the command runs.
 - **Discord** — a `/essentials` slash command with autocomplete, role rules and

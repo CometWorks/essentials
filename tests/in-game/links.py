@@ -133,7 +133,6 @@ def differences(before: Snapshot, after: Snapshot, moved_m: float = MOVED_M):
 class Driver:
     def __init__(self, server: rig.Server):
         self.server = server
-        self.last_ms = 0.0
 
     def run(self, line: str, caller=CONSOLE, timeout: float = 120.0) -> str:
         """Runs one command line and returns its replies, joined by newlines"""
@@ -150,7 +149,6 @@ class Driver:
             rows = [r.split("\t", 1) for r in text.splitlines() if "\t" in r]
             mine = [r[1] for r in rows if r[0] == request]
             if mine and mine[-1].startswith("#done"):
-                self.last_ms = float(mine[-1].split()[1])
                 return "\n".join(m.replace("\\n", "\n") for m in mine[:-1])
             if self.server.pid() is None:
                 raise RuntimeError(f"The server exited, see {self.server.log}")
