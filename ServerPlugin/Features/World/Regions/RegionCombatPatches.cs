@@ -88,11 +88,13 @@ public static class RegionCombatPatches
 
     // Vanilla shifts rounds forward at spawn. Include the muzzle-to-spawn segment so a
     // launcher immediately outside a border cannot place ammunition on the protected side.
+    // The second hash is the method as the cluster plugin (0.4.x) changes it: it only caps the
+    // range, after the origin this reads is set.
     [HarmonyPatch(typeof(MyProjectile), nameof(MyProjectile.Start))]
     public static class BulletSpawn
     {
         [HarmonyPostfix]
-        [EnsureCode("d397dff5")]
+        [EnsureCode("d397dff5|cf8bdfeb")]
         public static void Postfix(ref MyProjectile __instance, Vector3D origin)
         {
             if (RegionRuntime.BlocksEntry(origin, __instance.Origin))
