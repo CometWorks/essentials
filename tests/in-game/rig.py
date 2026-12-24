@@ -30,6 +30,7 @@ Paths, all overridable by environment variables:
     ES_GAME_CFG              SpaceEngineers.cfg the clients start from
     ES_REMOTE_REPO           Remote plugin working copy
     ES_RELEASED_REPO         checkout of the released Essentials version, for test_upgrade.py
+    ES_SENS_REPO             checkout of Sens Essentials, for test_upgrade.py
     ES_DIRECT_TRANSPORT_REPO DirectTransport working copy
 
 The server and the clients download hub plugins from GitHub. On a machine
