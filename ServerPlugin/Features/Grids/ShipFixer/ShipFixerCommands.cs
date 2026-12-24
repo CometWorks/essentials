@@ -108,9 +108,7 @@ internal static class ShipFixerCommands
             return;
         }
 
-        string confirmationKey =
-            ShipFixerPlayerKey(context)
-            + (transferToIdentityId != 0 ? Inv($":transfer:{transferToIdentityId}:{force}") : "");
+        string confirmationKey = ConfirmationKey(context, transferToIdentityId, force);
 
         if (
             adminMode
@@ -187,7 +185,7 @@ internal static class ShipFixerCommands
         if (
             !CheckConfirmation(
                 context,
-                ShipFixerPlayerKey(context),
+                ConfirmationKey(context, transferToIdentityId, force),
                 0,
                 "nogrid",
                 character,
@@ -242,9 +240,7 @@ internal static class ShipFixerCommands
             return;
         }
 
-        string confirmationKey =
-            ShipFixerPlayerKey(context)
-            + (transferToIdentityId != 0 ? Inv($":transfer:{transferToIdentityId}:{force}") : "");
+        string confirmationKey = ConfirmationKey(context, transferToIdentityId, force);
 
         if (
             !CheckConfirmation(
@@ -299,9 +295,7 @@ internal static class ShipFixerCommands
             return;
         }
 
-        string confirmationKey =
-            ShipFixerPlayerKey(context)
-            + (transferToIdentityId != 0 ? Inv($":transfer:{transferToIdentityId}:{force}") : "");
+        string confirmationKey = ConfirmationKey(context, transferToIdentityId, force);
 
         if (
             !CheckConfirmation(
@@ -596,6 +590,11 @@ internal static class ShipFixerCommands
         CommandCooldowns[callerKey] = DateTime.UtcNow.AddSeconds(
             Plugin.Instance.Config.ShipFixerCooldownInSeconds
         );
+
+    // A transfer asks on its own: the answer to a plain fix, or to another transfer, doesn't confirm it
+    private static string ConfirmationKey(CommandContext context, long transferToIdentityId, bool force) =>
+        ShipFixerPlayerKey(context)
+        + (transferToIdentityId != 0 ? Inv($":transfer:{transferToIdentityId}:{force}") : "");
 
     private static string ShipFixerPlayerKey(CommandContext context)
     {

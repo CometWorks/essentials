@@ -205,6 +205,26 @@ def test_admin_fixship_by_look(game):
     fixed(game, g)
 
 
+def test_admin_transfer_by_look_asks_on_its_own(game):
+    """The answer to a plain fix, or to the other transfer, must not give the ship away"""
+    game.configure(
+        ShipFixerAdminTransferEnabled=True, ShipFixerTransferForceEnabled=True
+    )
+    g = wreck()
+    game.spawn(g)
+    look(game.a, g)
+    transfer = f"admin fixship transfer {world.PLAYER_A}"
+    for command in (
+        "admin fixship",
+        transfer,
+        transfer.replace("transfer", "forcetransfer"),
+    ):
+        assert PROMPT.fullmatch(game.a.ess(command)), command
+        assert game.exists(g)
+    assert game.a.ess(transfer) == "Ship was fixed!"
+    fixed(game, g)
+
+
 def test_admin_fixship_id(game):
     g = wreck()
     game.spawn(g)
