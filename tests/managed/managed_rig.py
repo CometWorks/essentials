@@ -212,11 +212,12 @@ def down():
 
 
 def core_plugins():
-    """The plugins Magnetar loads on its own, from local checkouts in kit/core instead of GitHub"""
+    """The plugins every cluster node loads, from local checkouts in kit/core instead of GitHub"""
     data_files = {
         "linux-compat": "ServerPlugin/ServerPlugin.xml",
         "dotnet-compat": "ServerPlugin/ServerPlugin.xml",
         "error-reporting": "ErrorReportingServer.xml",
+        "direct-transport": "DirectTransportServer.xml",
     }
     return [
         {

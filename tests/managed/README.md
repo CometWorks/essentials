@@ -30,7 +30,7 @@ Everything lives in `ES_MANAGED_HOME` (default `~/.se-test/essentials-managed`):
 | `kit/ClusterForLinux-*.tar.gz`, `kit/SHA256SUMS` | a cluster package release |
 | `kit/base-profile.json` | any Quasar config profile; the rig replaces its plugins and mods |
 | `kit/MagnetarForLinux-*.7z` | optional: a Magnetar release. With it the run downloads nothing from GitHub, only SteamCMD and Magnetar's Workshop mod from Steam |
-| `kit/core/` | needed with it: git checkouts of `linux-compat`, `dotnet-compat` and `error-reporting` at the commits the hub pins |
+| `kit/core/` | needed with it: git checkouts of `linux-compat`, `dotnet-compat`, `error-reporting` and `direct-transport` at the commits the hub pins |
 | `slot` | the test slot number, or set `ES_SLOT` |
 
 The slot gives the ports: Quasar listens on `25005 + 10 * slot`, the cluster's player port is
