@@ -51,12 +51,31 @@ archived, because there is no server copy; files of up to 4 MB are accepted.
 configs**) or takes a path as the game server sees it. A path the server cannot find is reported as
 "File not found on the game server". A server file is archived after the import as described above.
 
+### On a cluster
+
+A cluster that Quasar manages hands every node its settings, so nothing is imported there and an
+import or an apply from the Essentials page is refused. The values set in the cluster's plugin
+configuration stay as they are.
+
+The players' homes stay where they are in the cluster's shared storage. The exception is a cluster
+with several hosts: versions up to 1.1.5 kept the homes set on a host without the shared folder in
+that node's own `Essentials.Homes.xml`. This version reads only the shared storage, so players
+have to set those homes again.
+
+### Sens Essentials
+
+Sens Essentials is a separate plugin with its own settings in `UserData/SensEssentials/`. They are
+not imported: set what you need again on the Essentials page. Remove Sens Essentials from the
+server's plugins then. With both, each shows its own message of the day, limits backpacks and runs
+its own auto commands.
+
 ## Command changes
 
 The main branch used the same `!ess` prefix, so only the admin commands move: `!ess kick` becomes
 `!ess admin kick`, `!ess cleanup ...` becomes `!ess admin cleanup ...`, and so on for every command
 that needs Moderator or higher. The player short roots `!fixship` and `!stone` are kept; there are
-no other aliases or short roots. The complete list is in the [command reference](Commands.md).
+no other aliases or short roots. So `!reload` is now `!ess admin reload`, `!fixshipmod` is
+`!ess admin fixship` and `!fixshipmodid` is `!ess admin fixship id`. The complete list is in the [command reference](Commands.md).
 
 An auto command step that runs a command line keeps its text. An `!ess` line runs in Essentials;
 any other line, such as `!PBLimiter requestpbshutdown 300`, is handed to Magnetar, which runs it as a
@@ -97,6 +116,11 @@ chat command of the server. Steps that ran an admin command under its old form m
 
 ## Going back
 
-The old config is in `UserData/Essentials/Imported/<timestamp>/`. Stop the server, delete
-`UserData/Essentials/Essentials.cfg`, copy the old file back to `UserData/Essentials.cfg`, and
-start the old version again.
+Stop the server first.
+
+1. The old config is in `UserData/Essentials/Imported/<timestamp>/`. Delete
+   `UserData/Essentials/Essentials.cfg` and copy the old file back to `UserData/Essentials.cfg`.
+2. Copy `Essentials.Homes.xml` and `Essentials.KnownSteamIds.txt` from `UserData/Essentials/` back
+   to `UserData/`, or the old version starts without the players' homes and greets everybody as a
+   new player.
+3. Start the old version.
