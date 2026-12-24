@@ -72,6 +72,7 @@ API = URL + "/api/v1/clusters"
 CID = "essmanaged"
 UNIT = "essentials-managed-rig"
 UNIT_FILE = Path.home() / f".config/systemd/user/{UNIT}.service"
+CONCEALMENT_ID = "C88741F0-0AA5-4263-BD78-5D21467A84D3"
 ESSENTIALS_ID = "DF09925B-6D53-41F2-899C-CA6214B5DD6F"
 NAME = "Network outage warning"
 TEXT = "In 5 minutes: 2 minutes of network outage on server side every day at 4am CET."
@@ -218,13 +219,14 @@ def core_plugins():
         "dotnet-compat": "ServerPlugin/ServerPlugin.xml",
         "error-reporting": "ErrorReportingServer.xml",
         "direct-transport": "DirectTransportServer.xml",
+        "concealment": "Concealment.xml",
     }
     return [
         {
             "name": name,
             "folderPath": str(KIT / "core" / name),
             "dataFile": data_file,
-            "pluginId": name,
+            "pluginId": CONCEALMENT_ID if name == "concealment" else name,
             "debugBuild": False,
         }
         for name, data_file in data_files.items()
