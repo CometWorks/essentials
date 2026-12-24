@@ -211,6 +211,26 @@ def down():
         time.sleep(10)
 
 
+def core_plugins():
+    """The plugins Magnetar loads on its own, from local checkouts in kit/core instead of GitHub"""
+    data_files = {
+        "linux-compat": "ServerPlugin/ServerPlugin.xml",
+        "dotnet-compat": "ServerPlugin/ServerPlugin.xml",
+        "error-reporting": "ErrorReportingServer.xml",
+    }
+    return [
+        {
+            "name": name,
+            "folderPath": str(KIT / "core" / name),
+            "dataFile": data_file,
+            "pluginId": name,
+            "debugBuild": False,
+        }
+        for name, data_file in data_files.items()
+        if (KIT / "core" / name).is_dir()
+    ]
+
+
 def up():
     (ROOT / "Updates").mkdir(parents=True)
     # Quasar 1.5 and later refuse to start without the 1.4.1 migration receipt, on a new install too
@@ -231,6 +251,7 @@ def up():
                     "debugBuild": False,
                 }
             ]
+            + core_plugins()
         )
     )
     template = ROOT / "WorldTemplates" / CID
