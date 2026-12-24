@@ -537,9 +537,8 @@ def main():
 
 try:
     main()
-except (
-    Exception
-) as error:  # noqa: BLE001 -- a broken setup is a failed run, with the lines so far
+# A broken setup is a failed run, with the lines so far
+except Exception as error:  # noqa: BLE001
     check("the run completed", False, str(error))
 finally:
     if not args.keep:
