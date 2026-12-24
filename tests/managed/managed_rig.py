@@ -72,7 +72,6 @@ API = URL + "/api/v1/clusters"
 CID = "essmanaged"
 UNIT = "essentials-managed-rig"
 UNIT_FILE = Path.home() / f".config/systemd/user/{UNIT}.service"
-CONCEALMENT_ID = "C88741F0-0AA5-4263-BD78-5D21467A84D3"
 ESSENTIALS_ID = "DF09925B-6D53-41F2-899C-CA6214B5DD6F"
 NAME = "Network outage warning"
 TEXT = "In 5 minutes: 2 minutes of network outage on server side every day at 4am CET."
@@ -212,28 +211,6 @@ def down():
         time.sleep(10)
 
 
-def core_plugins():
-    """The plugins every cluster node loads, from local checkouts in kit/core instead of GitHub"""
-    data_files = {
-        "linux-compat": "ServerPlugin/ServerPlugin.xml",
-        "dotnet-compat": "ServerPlugin/ServerPlugin.xml",
-        "error-reporting": "ErrorReportingServer.xml",
-        "direct-transport": "DirectTransportServer.xml",
-        "concealment": "Concealment.xml",
-    }
-    return [
-        {
-            "name": name,
-            "folderPath": str(KIT / "core" / name),
-            "dataFile": data_file,
-            "pluginId": CONCEALMENT_ID if name == "concealment" else name,
-            "debugBuild": False,
-        }
-        for name, data_file in data_files.items()
-        if (KIT / "core" / name).is_dir()
-    ]
-
-
 def up():
     (ROOT / "Updates").mkdir(parents=True)
     # Quasar 1.5 and later refuse to start without the 1.4.1 migration receipt, on a new install too
@@ -254,7 +231,6 @@ def up():
                     "debugBuild": False,
                 }
             ]
-            + core_plugins()
         )
     )
     template = ROOT / "WorldTemplates" / CID
@@ -311,16 +287,6 @@ def up():
         "QUASAR_CLUSTER_TEST_DISABLE_STEAM": "true",
         "QUASAR_CONSOLE_LOGGING": "true",
     }
-    if magnetar := sorted(KIT.glob("MagnetarForLinux-*.7z")):
-        env |= {
-            "QUASAR_MAGNETAR_ARCHIVE_URL": f"file://{magnetar[-1]}",
-            "QUASAR_UPDATES_ENABLED": "false",
-            "HTTPS_PROXY": "http://127.0.0.1:9",  # Closed: a download fails
-            "https_proxy": "http://127.0.0.1:9",
-            # Quasar stages Magnetar's Workshop mod with SteamCMD
-            "NO_PROXY": "127.0.0.1,localhost,.steampowered.com,.steamstatic.com,"
-            ".steamcontent.com,.steamserver.net,steamcdn-a.akamaihd.net",
-        }
     UNIT_FILE.parent.mkdir(parents=True, exist_ok=True)
     UNIT_FILE.write_text(
         "[Unit]\nDescription=Essentials managed cluster rig\n\n[Service]\nType=simple\n"
