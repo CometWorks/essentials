@@ -293,7 +293,8 @@ def up():
             "QUASAR_UPDATES_ENABLED": "false",
             "HTTPS_PROXY": "http://127.0.0.1:9",  # Closed: a download fails
             "https_proxy": "http://127.0.0.1:9",
-            "NO_PROXY": "127.0.0.1,localhost",
+            # Quasar stages Magnetar's Workshop mod with SteamCMD
+            "NO_PROXY": "127.0.0.1,localhost,.steampowered.com,steamcdn-a.akamaihd.net",
         }
     UNIT_FILE.parent.mkdir(parents=True, exist_ok=True)
     UNIT_FILE.write_text(
