@@ -294,7 +294,8 @@ def up():
             "HTTPS_PROXY": "http://127.0.0.1:9",  # Closed: a download fails
             "https_proxy": "http://127.0.0.1:9",
             # Quasar stages Magnetar's Workshop mod with SteamCMD
-            "NO_PROXY": "127.0.0.1,localhost,.steampowered.com,steamcdn-a.akamaihd.net",
+            "NO_PROXY": "127.0.0.1,localhost,.steampowered.com,.steamstatic.com,"
+            ".steamcontent.com,steamcdn-a.akamaihd.net",
         }
     UNIT_FILE.parent.mkdir(parents=True, exist_ok=True)
     UNIT_FILE.write_text(
