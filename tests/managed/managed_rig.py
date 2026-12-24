@@ -287,6 +287,14 @@ def up():
         "QUASAR_CLUSTER_TEST_DISABLE_STEAM": "true",
         "QUASAR_CONSOLE_LOGGING": "true",
     }
+    if magnetar := sorted(KIT.glob("MagnetarForLinux-*.7z")):
+        env |= {
+            "QUASAR_MAGNETAR_ARCHIVE_URL": f"file://{magnetar[-1]}",
+            "QUASAR_UPDATES_ENABLED": "false",
+            "HTTPS_PROXY": "http://127.0.0.1:9",  # Closed: a download fails
+            "https_proxy": "http://127.0.0.1:9",
+            "NO_PROXY": "127.0.0.1,localhost",
+        }
     UNIT_FILE.parent.mkdir(parents=True, exist_ok=True)
     UNIT_FILE.write_text(
         "[Unit]\nDescription=Essentials managed cluster rig\n\n[Service]\nType=simple\n"
@@ -512,6 +520,12 @@ def main():
             f"{names[node]}: Essentials took the staged values, it wrote no Essentials.cfg of its own",
             not own_file,
             f"{own_file} times",
+        )
+        drifted = text_of(node).count("The settings are no longer the ones")
+        check(
+            f"{names[node]}: Essentials kept the staged values",
+            not drifted,
+            f"{drifted} failed saves",
         )
         started = text_of(node).count(STARTED)
         check(
