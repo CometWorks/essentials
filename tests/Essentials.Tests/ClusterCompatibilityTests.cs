@@ -7,6 +7,7 @@ using ServerPlugin;
 using ServerPlugin.Features.Administration;
 using Shared.Config;
 using Xunit;
+using ConfigStorage = PluginSdk.Config.ConfigStorage;
 
 namespace Essentials.Tests;
 
@@ -29,6 +30,15 @@ public sealed class ClusterCompatibilityTests : IDisposable
 
         Assert.NotNull(marker);
         Assert.False(typeof(CommandModule).IsAssignableFrom(marker));
+    }
+
+    [Fact]
+    public void The_cluster_can_export_the_settings_and_read_them_back()
+    {
+        // Magnetar's managed preparation does this before any node starts, and fails the deployment on an exception
+        string json = ConfigStorage.SaveJson(new PluginConfig { Motd = "exported" });
+
+        Assert.Equal("exported", ConfigStorage.LoadJson<PluginConfig>(json).Motd);
     }
 
     [Fact]

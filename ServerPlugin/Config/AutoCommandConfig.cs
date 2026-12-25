@@ -176,10 +176,7 @@ public struct AutoCommand
         HysteresisRatio = 0.7f;
     }
 
-    [
-        StructMember("Stable id. Generated when empty; keep it when renaming the command."),
-        StructCaption
-    ]
+    [StructMember("Stable id. Generated when empty; keep it when renaming the command.")]
     public string Id { get; set; }
 
     [
