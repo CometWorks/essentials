@@ -81,13 +81,16 @@ def restored():
         SERVER.plugin_repo = rig.REPO
 
 
-def elements(path: Path) -> dict[str, str]:
-    """The options in a config file, by name"""
-    return {
-        e.tag: ET.canonicalize(ET.tostring(e, encoding="unicode"), strip_text=True)
-        for e in ET.parse(path).getroot()
-        if isinstance(e.tag, str)
-    }
+def values(path: Path) -> set[tuple[str, str]]:
+    """The values in a config file, each with the names of the elements it is in"""
+
+    def walk(element, name):
+        if len(element) == 0:
+            yield name, (element.text or "").strip()
+        for child in element:
+            yield from walk(child, f"{name}/{child.tag}")
+
+    return {v for e in ET.parse(path).getroot() for v in walk(e, e.tag)}
 
 
 def clean() -> None:
@@ -134,7 +137,8 @@ def test_standalone_data_of_the_released_version():
     session.stop_all()
     homes = SERVER.homes.read_bytes()
     old = SERVER.plugin_cfg.read_bytes()
-    assert set(OPTIONS) <= set(elements(SERVER.plugin_cfg)), "it refused the options"
+    options = {name.split("/")[0] for name, _ in values(SERVER.plugin_cfg)}
+    assert options == set(OPTIONS), "it refused the options"
 
     a, b = start(rig.REPO)
     loaded_without_errors()
@@ -143,10 +147,9 @@ def test_standalone_data_of_the_released_version():
     assert (FOLDER / "Essentials.Homes.xml").read_bytes() == homes
     [archived] = FOLDER.glob("Imported/*/Essentials.cfg")
     assert archived.read_bytes() == old
-    before, after = elements(archived), elements(FOLDER / "Essentials.cfg")
-    del before["ShipFixerEjectPlayers"]
-    assert {name: after.get(name) for name in before} == before
-    assert set(OPTIONS) - set(before) == {"ShipFixerEjectPlayers"}
+    # The new file also names the options that lists leave at their defaults
+    lost = values(archived) - values(FOLDER / "Essentials.cfg")
+    assert lost == {("ShipFixerEjectPlayers", "true")}
     assert a.ess("admin configcheck") == "No configuration problems found."
     assert b.command("!rules", senders={"Essentials", "ess", "rules"}) == "Be nice"
     read_and_change_homes(a, b)
@@ -157,7 +160,7 @@ def test_standalone_data_of_the_released_version():
     shutil.copy(archived, SERVER.plugin_cfg)
     shutil.copy(FOLDER / "Essentials.Homes.xml", SERVER.homes)
     a, b = start(RELEASED)
-    assert elements(SERVER.plugin_cfg)["Motd"] == before["Motd"]
+    assert ("Motd", OPTIONS["Motd"]) in values(SERVER.plugin_cfg)
     read_homes_back(a, b)
 
 
