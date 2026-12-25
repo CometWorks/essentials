@@ -150,6 +150,8 @@ def outage_warning():
             "dayOfWeek": "All",
             "triggerRatio": 0.0,
             "triggerCount": 0.0,
+            "hysteresisEnabled": False,
+            "hysteresisRatio": 0.7,
             "steps": [
                 step("Announce"),
                 step("Notify", "00:04:00", "Red", 15000),
