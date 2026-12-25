@@ -46,7 +46,7 @@ OPTIONS = {
         {"_tag": "InfoCommand", "Command": "!rules", "ChatResponse": "Be nice"}
     ],
     "AutoCommands": [
-        auto("Later", [step("Message", "Hello")], "Timed", Interval="10:00:00")
+        auto("Later", [step("Announce", "Hello")], "Timed", Interval="10:00:00")
     ],
 }
 
@@ -134,6 +134,7 @@ def test_standalone_data_of_the_released_version():
     session.stop_all()
     homes = SERVER.homes.read_bytes()
     old = SERVER.plugin_cfg.read_bytes()
+    assert set(OPTIONS) <= set(elements(SERVER.plugin_cfg)), "it refused the options"
 
     a, b = start(rig.REPO)
     loaded_without_errors()
@@ -208,4 +209,4 @@ def test_sens_essentials_stays_a_plugin_of_its_own(monkeypatch):
     assert "From Sens" in config.read_text(encoding="utf-8")
     assert "From Sens" not in (FOLDER / "Essentials.cfg").read_text(encoding="utf-8")
     assert a.ess("home list") == "You do not have any homes."
-    assert "From Sens" in a.command("!motd", senders={"motd", "Sens Essentials"})
+    assert "From Sens" in a.command("!motd", senders={"Sens Essentials", "Server"})
