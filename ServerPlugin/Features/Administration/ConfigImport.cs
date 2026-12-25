@@ -94,7 +94,7 @@ public static class ConfigImporter
     /// </summary>
     public static bool TryAutoImport(IPluginLogger log)
     {
-        if (File.Exists(PluginPaths.ConfigFile))
+        if (PersistentConfig.ChangeRefusal != null || File.Exists(PluginPaths.ConfigFile))
             return false;
 
         bool imported = false;
@@ -173,6 +173,12 @@ public static class ConfigImporter
         string archivePath
     )
     {
+        if (PersistentConfig.ChangeRefusal is string refusal)
+        {
+            report.Errors.Add(refusal);
+            return report;
+        }
+
         PluginConfig target = new PluginConfig();
         Convert(document, target, report, log);
 

@@ -86,17 +86,29 @@ class Player:
         self.api = client.api()
         # Ping tokens, unique across Player objects of the same client
         self._pings = time.time_ns()
+        self._received: dict[tuple, str] = {}
 
     # --- chat ----------------------------------------------------------------
 
-    def hud(self) -> list[tuple[str, str, str]]:
-        """Every chat line on the HUD, scripted messages included"""
-        hud = self.api.get_chat_messages().get("hud") or []
-        return [
+    def chat(self) -> list[tuple[str, str, str]]:
+        """Every chat line as (sender, text, time). A headless client shows only
+        scripted messages on its HUD; the rest are the lines it received, with
+        the time they were first seen here."""
+        chat = self.api.get_chat_messages()
+        hud = [
             (m.get("sender"), m.get("text"), m.get("timestamp"))
-            for m in hud
-            if not (m.get("text") or "").startswith(PING)
+            for m in chat.get("hud") or []
         ]
+        now = datetime.datetime.now(datetime.UTC).isoformat()
+        lines = [
+            (m.get("Sequence"), m.get("Sender"), m.get("Text"))
+            for m in chat.get("messages") or []
+        ]
+        self._received = {line: self._received.get(line, now) for line in lines}
+        return hud + [(s, t, self._received[n, s, t]) for n, s, t in lines]
+
+    def hud(self) -> list[tuple[str, str, str]]:
+        return [m for m in self.chat() if not (m[1] or "").startswith(PING)]
 
     def mark(self) -> set:
         return set(self.hud())
@@ -130,14 +142,14 @@ class Player:
         deadline = time.monotonic() + timeout
         replies, last, ponged = [], None, False
         while time.monotonic() < deadline:
-            hud = self.api.get_chat_messages().get("hud") or []
-            ponged = ponged or any(m.get("text") == pong for m in hud)
+            chat = self.chat()
+            ponged = ponged or any(m[1] == pong for m in chat)
             new = [
-                (m.get("text") or "").rstrip()
-                for m in hud
-                if m.get("sender") in senders
-                and (m.get("sender"), m.get("text"), m.get("timestamp")) not in before
-                and not (m.get("text") or "").startswith(PING)
+                (m[1] or "").rstrip()
+                for m in chat
+                if m[0] in senders
+                and m not in before
+                and not (m[1] or "").startswith(PING)
             ]
             if ponged and new:
                 return "\n".join(new)

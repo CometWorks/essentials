@@ -84,7 +84,17 @@ public sealed class PersistentConfig<T> : IDisposable
     {
         if (ManagedPluginConfiguration.Required)
         {
-            SaveManaged(Data, Path);
+            // Writes nothing: it fails when the values are no longer the cluster's. Caught, because
+            // the save timer's thread runs this too, where an exception ends the server.
+            try
+            {
+                SaveManaged(Data, Path);
+            }
+            catch (Exception e)
+            {
+                log?.Error(e, "The settings are no longer the ones the cluster gave this node");
+            }
+
             return;
         }
 
@@ -211,6 +221,15 @@ public sealed class PersistentConfig<T> : IDisposable
 /// <summary>Loads a <see cref="PersistentConfig{T}"/> from its XML file.</summary>
 public static class PersistentConfig
 {
+    /// <summary>
+    /// Why the settings can't be changed on this server, or null when they can. A managed cluster
+    /// closes a node whose settings differ from the ones it gave it.
+    /// </summary>
+    public static string ChangeRefusal =>
+        ManagedPluginConfiguration.Required
+            ? "The cluster manages these settings. Change them in the cluster's plugin configuration in Quasar."
+            : null;
+
     /// <summary>
     /// Reads the config at <paramref name="path"/>. A missing file gives the defaults. A file that cannot
     /// be read is moved aside and replaced by the defaults; when it cannot be moved aside, the defaults

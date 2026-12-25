@@ -1394,6 +1394,12 @@ internal static class QuasarConfigMerge
     /// </summary>
     internal static bool TryApply(PluginConfig live, string payloadJson, out string reply)
     {
+        if (PersistentConfig.ChangeRefusal is string refusal)
+        {
+            reply = Error(refusal);
+            return false;
+        }
+
         JToken configToken;
         try
         {

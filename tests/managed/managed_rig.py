@@ -150,6 +150,8 @@ def outage_warning():
             "dayOfWeek": "All",
             "triggerRatio": 0.0,
             "triggerCount": 0.0,
+            "hysteresisEnabled": False,
+            "hysteresisRatio": 0.7,
             "steps": [
                 step("Announce"),
                 step("Notify", "00:04:00", "Red", 15000),
@@ -513,6 +515,12 @@ def main():
             not own_file,
             f"{own_file} times",
         )
+        drifted = text_of(node).count("The settings are no longer the ones")
+        check(
+            f"{names[node]}: Essentials kept the staged values",
+            not drifted,
+            f"{drifted} failed saves",
+        )
         started = text_of(node).count(STARTED)
         check(
             f"{names[node]}: Essentials started the auto command once",
@@ -523,7 +531,8 @@ def main():
 
 try:
     main()
-except Exception as error:  # noqa: BLE001 -- a broken setup is a failed run, with the lines so far
+# A broken setup is a failed run, with the lines so far
+except Exception as error:  # noqa: BLE001
     check("the run completed", False, str(error))
 finally:
     if not args.keep:
