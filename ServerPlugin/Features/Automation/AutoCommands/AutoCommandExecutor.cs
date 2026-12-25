@@ -63,6 +63,10 @@ public sealed class AutoCommandExecutor : IDisposable
     private const string VoteFeature = "Auto command vote";
     private static readonly char[] ColorSeparators = { ' ', ',', ';' };
     private List<AutoCommand> runtimeSource;
+
+    // On a managed cluster: the settings' list, and its copy that carries the generated ids
+    private List<AutoCommand> managedSource;
+    private List<AutoCommand> managedCommands;
     private DateTime lastEvaluation = DateTime.MinValue;
     private int worldGeneration = -1;
     private bool sessionStarted;
@@ -225,8 +229,9 @@ public sealed class AutoCommandExecutor : IDisposable
     private void EnsureRuntimes()
     {
         List<AutoCommand> commands = config.AutoCommands ?? NoCommands;
-        bool idsChanged = AssignMissingIds(commands);
-        if (idsChanged)
+        if (PersistentConfig.ChangeRefusal != null)
+            commands = WithIds(commands);
+        else if (AssignMissingIds(commands))
             config.NotifyChanged(nameof(PluginConfig.AutoCommands));
 
         if (ReferenceEquals(runtimeSource, commands) && runtimes.Count == commands.Count)
@@ -298,6 +303,22 @@ public sealed class AutoCommandExecutor : IDisposable
             runtimes[pair.Key] = pair.Value;
 
         runtimeSource = commands;
+    }
+
+    /// <summary>
+    /// The commands with their missing ids generated in a copy. A managed cluster closes a node whose
+    /// settings differ from the ones it gave it, so the ids must not get into the settings.
+    /// </summary>
+    private List<AutoCommand> WithIds(List<AutoCommand> commands)
+    {
+        if (!ReferenceEquals(managedSource, commands))
+        {
+            managedCommands = new List<AutoCommand>(commands);
+            AssignMissingIds(managedCommands);
+            managedSource = commands;
+        }
+
+        return managedCommands;
     }
 
     private static bool AssignMissingIds(List<AutoCommand> commands)

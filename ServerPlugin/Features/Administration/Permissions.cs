@@ -842,6 +842,9 @@ public sealed class PermissionsCommands : CommandModule
         if (EssentialsPorts.Config() is not PluginConfig config)
             return "Configuration is not loaded.";
 
+        if (PersistentConfig.ChangeRefusal is string refusal)
+            return refusal;
+
         config.EnableCommandPermissions = true;
         return "Command permissions are now on.";
     }
@@ -852,6 +855,9 @@ public sealed class PermissionsCommands : CommandModule
     {
         if (EssentialsPorts.Config() is not PluginConfig config)
             return "Configuration is not loaded.";
+
+        if (PersistentConfig.ChangeRefusal is string refusal)
+            return refusal;
 
         config.EnableCommandPermissions = false;
         return "Command permissions are now off.";

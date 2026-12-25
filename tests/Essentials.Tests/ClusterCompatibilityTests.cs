@@ -5,6 +5,8 @@ using Essentials.Tests.Fakes;
 using PluginSdk.Commands;
 using ServerPlugin;
 using ServerPlugin.Features.Administration;
+using ServerPlugin.Features.Automation;
+using ServerPlugin.Features.Grids;
 using Shared.Config;
 using Xunit;
 using ConfigStorage = PluginSdk.Config.ConfigStorage;
@@ -79,5 +81,43 @@ public sealed class ClusterCompatibilityTests : IDisposable
         ConfigImporter.ImportReport report = ConfigImporter.Apply("Essentials.cfg", old, new CapturingLogger());
 
         Assert.Equal(PersistentConfig.ChangeRefusal, Assert.Single(report.Errors));
+    }
+
+    [Fact]
+    public void A_managed_cluster_keeps_its_settings_when_an_auto_command_has_no_id()
+    {
+        PluginConfig config = new PluginConfig
+        {
+            AutoCommands = [new AutoCommand { Name = "Warning" }, new AutoCommand { Name = "Restart" }],
+        };
+        string given = ConfigStorage.SaveJson(config);
+        Environment.SetEnvironmentVariable(Managed, "managed");
+        using AutoCommandExecutor executor = new AutoCommandExecutor(config, new CapturingLogger());
+
+        string[] ids = executor.Snapshot().Commands.Select(command => command.Id).ToArray();
+
+        Assert.Equal(2, ids.Distinct().Count());
+        Assert.DoesNotContain(ids, string.IsNullOrEmpty);
+        Assert.Equal(ids, executor.Snapshot().Commands.Select(command => command.Id));
+        Assert.Equal(given, ConfigStorage.SaveJson(config));
+    }
+
+    [Theory]
+    [InlineData("!ess admin permissions on")]
+    [InlineData("!ess admin permissions off")]
+    [InlineData("!ess admin voxels protect missiles true")]
+    [InlineData("!ess admin voxels protect meteors true")]
+    [InlineData("!ess admin voxels protect collisions true")]
+    public void A_command_cannot_change_the_settings_of_a_managed_node(string line)
+    {
+        using CommandHarness harness = new CommandHarness(typeof(PermissionsCommands), typeof(VoxelCommands));
+        harness.Config = new PluginConfig { EnableCommandPermissions = line.EndsWith("off", StringComparison.Ordinal) };
+        string given = ConfigStorage.SaveJson(harness.Config);
+        Environment.SetEnvironmentVariable(Managed, "managed");
+
+        CommandHarness.RecordedReply reply = Assert.Single(harness.Run(Callers.Admin, line));
+
+        Assert.Equal(PersistentConfig.ChangeRefusal, reply.Text);
+        Assert.Equal(given, ConfigStorage.SaveJson(harness.Config));
     }
 }

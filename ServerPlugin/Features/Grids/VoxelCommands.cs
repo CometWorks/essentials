@@ -60,6 +60,9 @@ public sealed class VoxelCommands : EssentialsCommandModule
         if (config == null)
             return ConfigNotLoaded;
 
+        if (PersistentConfig.ChangeRefusal is string refusal)
+            return refusal;
+
         config.ProtectVoxelsFromMissiles = enabled;
         return $"Missile voxel protection {ProtectionState(enabled)}.";
     }
@@ -75,6 +78,9 @@ public sealed class VoxelCommands : EssentialsCommandModule
         if (config == null)
             return ConfigNotLoaded;
 
+        if (PersistentConfig.ChangeRefusal is string refusal)
+            return refusal;
+
         config.ProtectVoxelsFromMeteors = enabled;
         return $"Meteor voxel protection {ProtectionState(enabled)}.";
     }
@@ -89,6 +95,9 @@ public sealed class VoxelCommands : EssentialsCommandModule
         PluginConfig config = EssentialsPorts.Config();
         if (config == null)
             return ConfigNotLoaded;
+
+        if (PersistentConfig.ChangeRefusal is string refusal)
+            return refusal;
 
         config.ProtectVoxelsFromGridCollisions = enabled;
         return $"Grid collision voxel protection {ProtectionState(enabled)}.";
