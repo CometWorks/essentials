@@ -54,8 +54,10 @@ configs**) or takes a path as the game server sees it. A path the server cannot 
 ### On a cluster
 
 A cluster that Quasar manages hands every node its settings, so nothing is imported there and an
-import or an apply from the Essentials page is refused. The values set in the cluster's plugin
-configuration stay as they are.
+import or an apply from the Essentials page is refused. Quasar keeps the values of the cluster's
+plugin configuration only while a plugin's options stay the same. This version has more options, so
+the cluster starts it on the defaults: note your values before the update and set them again in the
+cluster's plugin configuration. The same goes for the way back.
 
 The players' homes stay where they are in the cluster's shared storage. The exception is a cluster
 with several hosts: versions up to 1.1.5 kept the homes set on a host without the shared folder in
