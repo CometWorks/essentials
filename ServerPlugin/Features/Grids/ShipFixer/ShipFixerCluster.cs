@@ -4,12 +4,14 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using PluginSdk.Clustering;
+using PluginSdk.Commands;
 using Sandbox.Game.Entities;
 using Sandbox.ModAPI;
 using ServerPlugin.Features.Support;
 using ServerPlugin.Features.Grids;
 using static ServerPlugin.InvariantText;
 using System.Globalization;
+using VRage.Game.ModAPI;
 
 namespace ServerPlugin.Features.Grids;
 
@@ -98,33 +100,44 @@ internal static class ShipFixerCluster
     {
         public ShipFixerResult Result;
         public long GridId;
+
+        /// <summary>Why the caller may not fix it, with the result Refused.</summary>
+        public string Refusal;
         public string GridName;
 
-        public byte[] Encode() => Encoding.UTF8.GetBytes(Inv($"{Result}\n{GridId}\n{GridName}"));
+        public byte[] Encode() =>
+            Encoding.UTF8.GetBytes(Inv($"{Result}\n{GridId}\n{OneLine(Refusal)}\n{GridName}"));
 
         public static Answer Decode(byte[] payload)
         {
-            string[] parts = Encoding.UTF8.GetString(payload ?? Array.Empty<byte>()).Split('\n');
+            string[] parts = Encoding
+                .UTF8.GetString(payload ?? Array.Empty<byte>())
+                .Split(LineBreak, 4);
             return
-                parts.Length == 3
+                parts.Length == 4
                 && Enum.TryParse(parts[0], out ShipFixerResult result)
                 && long.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out long gridId)
                 ? new Answer
                 {
                     Result = result,
                     GridId = gridId,
-                    GridName = parts[2],
+                    Refusal = parts[2],
+                    GridName = parts[3],
                 }
                 : null;
         }
     }
 
+    private static string OneLine(string text) => text?.Replace('\n', ' ');
+
     // Lower rank wins when nodes answer differently: the node that has the grid speaks for it
     private static readonly ShipFixerResult[] Rank =
     {
         ShipFixerResult.ShipFixed,
+        ShipFixerResult.TooManyGrids,
         ShipFixerResult.OK,
         ShipFixerResult.GridMoving,
+        ShipFixerResult.Refused,
         ShipFixerResult.GridOccupied,
         ShipFixerResult.OwnedByDifferentPlayer,
         ShipFixerResult.GridNotFound,
@@ -132,18 +145,22 @@ internal static class ShipFixerCluster
     };
 
     /// <summary>
-    /// Asks every node for the grid (fix = false: may it be fixed; fix = true: fix it). Calls
+    /// Asks every node for the grid (fix = false: may it be fixed; fix = true: fix it). The caller
+    /// goes along for the rank check and the log of the node that has the grid. Calls
     /// back on the game thread with the best answer, or null when no node could be asked.
     /// </summary>
     public static void Request(
         bool fix,
+        CommandCaller caller,
         long playerId,
         string gridName,
         long gridId,
         Action<Answer> done
     )
     {
-        string payload = Inv($"{playerId}\n{gridId}\n{gridName}");
+        string payload = Inv(
+            $"{playerId}\n{gridId}\n{caller.SteamId}\n{caller.IdentityId}\n{caller.PromoteLevel}\n{caller.IsConsole}\n{OneLine(caller.Name)}\n{gridName}"
+        );
         _ = AskAllNodes(fix ? FixTopic : FindTopic, Encoding.UTF8.GetBytes(payload), done);
     }
 
@@ -166,15 +183,27 @@ internal static class ShipFixerCluster
         MyAPIGateway.Utilities.InvokeOnGameThread(() => done(best));
     }
 
-    private static Answer Best(PluginBroadcastResult result)
+    private static Answer Best(PluginBroadcastResult result) =>
+        Best(
+            (result?.Nodes ?? new Dictionary<string, PluginResult>(StringComparer.Ordinal))
+                .Where(node => node.Value.Code == PluginResultCode.Success)
+                .OrderBy(node => node.Key, StringComparer.Ordinal)
+                .Select(node => Answer.Decode(node.Value.Payload))
+        );
+
+    internal static Answer Best(IEnumerable<Answer> nodes)
     {
-        List<Answer> answers = (result?.Nodes ?? new Dictionary<string, PluginResult>(StringComparer.Ordinal))
-            .Where(node => node.Value.Code == PluginResultCode.Success)
-            .OrderBy(node => node.Key, StringComparer.Ordinal)
-            .Select(node => Answer.Decode(node.Value.Payload))
+        List<Answer> answers = nodes
             .Where(answer => answer != null && Array.IndexOf(Rank, answer.Result) >= 0)
             .ToList();
-        return answers.OrderBy(answer => Array.IndexOf(Rank, answer.Result)).FirstOrDefault();
+
+        // A grid on its way between two nodes may answer from both, with the same id
+        bool ambiguous =
+            answers.Where(answer => answer.GridId != 0).Select(answer => answer.GridId).Distinct().Count()
+            > 1;
+        return ambiguous
+            ? new Answer { Result = ShipFixerResult.TooManyGrids }
+            : answers.OrderBy(answer => Array.IndexOf(Rank, answer.Result)).FirstOrDefault();
     }
 
     public static void StartCooldownEverywhere(string callerKey)
@@ -206,19 +235,22 @@ internal static class ShipFixerCluster
     {
         string[] parts = Encoding
             .UTF8.GetString(message.Payload ?? Array.Empty<byte>())
-            .Split(LineBreak, 3);
+            .Split(LineBreak, 8);
         Answer answer = new Answer { Result = ShipFixerResult.GridNotFound };
         if (
-            parts.Length == 3
+            parts.Length == 8
             && long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long playerId)
             && long.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out long gridId)
+            && ulong.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong steamId)
+            && long.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out long identityId)
+            && Enum.TryParse(parts[4], out MyPromoteLevel level)
+            && bool.TryParse(parts[5], out bool isConsole)
         )
         {
             try
             {
-                answer = fix
-                    ? ShipFixerCore.FixHere(playerId, parts[2], gridId)
-                    : ShipFixerCore.FindHere(playerId, parts[2], gridId);
+                var caller = new CommandCaller(steamId, identityId, parts[6], level, isConsole);
+                answer = ShipFixerCore.AnswerHere(caller, playerId, parts[7], gridId, fix);
             }
             catch (Exception ex)
             {

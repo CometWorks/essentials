@@ -8,9 +8,6 @@
     <FriendlyName>Essentials Probe</FriendlyName>
     <Author>CometWorks</Author>
     <Tooltip>Test hooks for the Essentials test suite</Tooltip>
-    <SourceDirectories>
-        <Directory>tests/probe</Directory>
-    </SourceDirectories>
     <Commit>TODO Git commit hash</Commit>
 
 </PluginData>

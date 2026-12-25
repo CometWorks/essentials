@@ -1,6 +1,8 @@
 """The ship fixer: !ess fixship and !fixship for players (look target or name,
 confirmation, cooldown, ownership, faction access, the off switch, occupied
-seats, projectors) and the moderator variants fixshipmod and fixshipmodid.
+seats, projectors), the same for an admin with admin mode on, and the moderator
+commands !ess admin fixship and !ess admin fixship id. What a fixed ship is
+attached to is in test_shipfixer_links.py.
 
 A fixed grid is cut and pasted, so it comes back under a new entity id; the
 tests find it by name."""
@@ -10,6 +12,7 @@ from __future__ import annotations
 import re
 import time
 
+import links
 import prefabs
 import pytest
 import world
@@ -155,15 +158,7 @@ def occupied(game):
     return g
 
 
-def test_fixship_refuses_occupied_grids(game, occupied):
-    assert (
-        game.b.ess("fixship Bus")
-        == "Cockpits or seats are still occupied! Clear them first and try again."
-    )
-
-
-def test_fixship_ejects_when_allowed(game, occupied):
-    game.configure(ShipFixerEjectPlayers=True)
+def test_fixship_ejects_whoever_sits_in_it(game, occupied):
     game.b.ess("fixship Bus")
     assert game.b.ess("fixship Bus") == "Ship was fixed!"
     wait_until(lambda: game.a.state()["seat"] == "0", 10, "A out of the seat")
@@ -194,30 +189,182 @@ def projector_of(game, grid_id: int) -> dict:
     return parse(game.a.probe("gridprojector", grid_id))
 
 
-def test_fixshipmod_needs_no_ownership_or_cooldown(game):
+def test_admin_fixship_needs_no_ownership_or_cooldown(game):
     game.spawn(wreck(owner=world.PLAYER_B, name="Any Wreck"))
     for _ in range(2):
-        assert PROMPT.fullmatch(game.a.ess('fixshipmod "Any Wreck"'))
-        assert game.a.ess('fixshipmod "Any Wreck"') == "Ship was fixed!"
+        assert PROMPT.fullmatch(game.a.ess('admin fixship "Any Wreck"'))
+        assert game.a.ess('admin fixship "Any Wreck"') == "Ship was fixed!"
 
 
-def test_fixshipmod_by_look(game):
+def test_admin_fixship_by_look(game):
     g = wreck()
     game.spawn(g)
     look(game.a, g)
-    game.a.ess("fixshipmod")
-    assert game.a.ess("fixshipmod") == "Ship was fixed!"
+    game.a.ess("admin fixship")
+    assert game.a.ess("admin fixship") == "Ship was fixed!"
     fixed(game, g)
 
 
-def test_fixshipmodid(game):
+def test_admin_transfer_by_look_asks_on_its_own(game):
+    """The answer to a plain fix, or to the other transfer, must not give the ship away"""
+    game.configure(
+        ShipFixerAdminTransferEnabled=True, ShipFixerTransferForceEnabled=True
+    )
     g = wreck()
     game.spawn(g)
-    assert PROMPT.fullmatch(game.a.command(f"!fixshipmodid {g.entity_id}"))
-    assert game.a.ess(f"fixshipmodid {g.entity_id}") == "Ship was fixed!"
+    look(game.a, g)
+    transfer = f"admin fixship transfer {world.PLAYER_A}"
+    for command in (
+        "admin fixship",
+        transfer,
+        transfer.replace("transfer", "forcetransfer"),
+    ):
+        assert PROMPT.fullmatch(game.a.ess(command)), command
+        assert game.exists(g)
+    assert game.a.ess(transfer) == "Ship was fixed!"
     fixed(game, g)
-    assert game.a.ess("fixshipmodid 0") == "Correct Usage is !ess fixshipmodid EntityID"
-    assert game.a.ess("fixshipmodid 12345") == "Grid not found"
+
+
+def test_admin_fixship_id(game):
+    g = wreck()
+    game.spawn(g)
+    assert PROMPT.fullmatch(game.a.ess(f"admin fixship id {g.entity_id}"))
+    assert game.a.ess(f"admin fixship id {g.entity_id}") == "Ship was fixed!"
+    fixed(game, g)
+    assert (
+        game.a.ess("admin fixship id 0")
+        == "Correct Usage is !ess admin fixship id <EntityID>"
+    )
+    assert game.a.ess("admin fixship id 12345") == "Grid not found"
+
+
+@pytest.fixture
+def admin_mode(game):
+    """A with the admin mode of the Alt+F10 menu on"""
+
+    def switch(on: bool) -> None:
+        game.a.api.set_admin_flag("creativeTools", on)
+        time.sleep(1)
+
+    switch(True)
+    yield switch
+    switch(False)
+
+
+@pytest.mark.parametrize("command", ["!fixship", "!ess fixship"])
+def test_admin_mode_fixes_with_one_command(game, admin_mode, command):
+    game.configure(ShipFixerCooldownInSeconds=600)
+    g = wreck(owner=world.PLAYER_B)
+    game.spawn(g)
+    ids = {g.entity_id}
+    look(game.a, g)
+    for line in (command, f"{command} Wreck", command, f"{command} Wreck"):
+        assert game.a.command(line) == "Ship was fixed!"
+        (new_id,) = game.named("Wreck")
+        assert new_id not in ids
+        ids.add(new_id)
+    assert game.a.command(f"{command} Nothing") == "Grid not found"
+    assert f"Player {game.a.name} used ShipFixer on Grid Wreck" in game.plugin_log()
+
+
+def test_admin_mode_off_leaves_the_rules_for_players(game, admin_mode):
+    game.configure(ShipFixerCooldownInSeconds=600)
+    game.spawn(
+        wreck(owner=world.PLAYER_A, name="Mine"),
+    )
+    other = prefabs.Grid(
+        "Other", (0, 0, -80), static=False, slab=(3, 1, 3), owner=world.PLAYER_B
+    )
+    other.add("battery", (1, 1, 1))  # Armor alone has no owner
+    game.spawn(other)
+    admin_mode(False)
+    assert (
+        game.a.ess("fixship Other") == "Grid seems to be owned by a different player."
+    )
+    assert PROMPT.fullmatch(game.a.ess("fixship Mine"))
+    assert game.a.ess("fixship Mine") == "Ship was fixed!"
+    assert "still on cooldown" in game.a.ess("fixship Mine")
+    # Admin mode ignores the running cooldown and leaves it as it is
+    admin_mode(True)
+    assert game.a.ess("fixship Mine") == "Ship was fixed!"
+    admin_mode(False)
+    assert "still on cooldown" in game.a.ess("fixship Mine")
+
+
+def test_admin_mode_keeps_every_owner(game, admin_mode):
+    owners = (world.PLAYER_A, world.PLAYER_B, world.PLAYER_C, world.NPC, 0)
+    station = prefabs.Grid("Bazaar", (0, 0, -60), slab=(5, 1, 5), owner=world.PLAYER_C)
+    for x, owner in enumerate(owners):
+        for z, share in enumerate(("None", "Faction", "All")):
+            station.add("cargo", (x, 1, z), name=f"{x}{z}", owner=owner, share=share)
+    station.add("stator", (2, 1, 4), extra="<RotorLock>true</RotorLock>")
+    game.spawn(station)
+    assert (
+        game.a.probe("attach", station.blocks["stator"], "Top")
+        != "Probe attach: failed"
+    )
+    (top,) = game.named("Top")
+    game.a.probe(
+        "build",
+        top,
+        "CargoContainer",
+        "LargeBlockSmallContainer",
+        0,
+        1,
+        0,
+        "Forward",
+        "Up",
+        world.PLAYER_B,
+    )
+    server = links.Driver(game.server)
+    before = server.snapshot()
+    for _ in range(2):
+        assert game.a.command("!fixship Bazaar") == "Ship was fixed!"
+    after = server.snapshot(before)
+    assert links.differences(before, after) == []
+    assert before.of("Bazaar#1").entity_id != after.of("Bazaar#1").entity_id
+    assert len(after.linked("M")) == 1
+
+
+@pytest.mark.parametrize("owner", [world.NPC, 0], ids=["npc", "nobody"])
+def test_admin_mode_fixes_grids_without_a_player(game, admin_mode, owner):
+    g = wreck(owner=owner)
+    game.spawn(g)
+    assert game.a.command("!fixship Wreck") == "Ship was fixed!"
+    fixed(game, g)
+
+
+def test_admin_mode_fixes_neither_of_two_grids_with_the_name(game, admin_mode):
+    twins = [
+        prefabs.Grid("Twin", (x, 0, -80), static=False, slab=(3, 1, 3), owner=owner)
+        for x, owner in ((0, world.PLAYER_A), (60, world.PLAYER_B))
+    ]
+    game.spawn(*twins)
+    assert (
+        game.a.command("!fixship Twin")
+        == "Found multiple Grids with same Name. Rename your grid first to something unique."
+    )
+    assert all(game.exists(g) for g in twins)
+
+
+def test_admin_mode_and_the_rank_of_whoever_sits_in_the_grid(game, admin_mode):
+    g = prefabs.Grid(
+        "Bus",
+        offset(FRONT, 0, -1.25, 0),
+        static=False,
+        slab=(3, 1, 3),
+        owner=world.PLAYER_B,
+    )
+    seat = g.add("seat", (1, 1, 1))
+    game.spawn(g)
+    game.b.sit(g.world_of((1, 1, 1)), seat)
+    owner = game.a.probe("promote", game.b.steam_id, "Owner")
+    assert owner == "Probe promote: Owner"
+    assert "fix a grid occupied by" in game.a.command("!fixship Bus")
+    assert game.exists(g)
+    game.a.probe("promote", game.b.steam_id, "None")
+    assert game.a.command("!fixship Bus") == "Ship was fixed!"
+    wait_until(lambda: game.b.state()["seat"] == "0", 10, "B out of the seat")
 
 
 @pytest.mark.parametrize("parallel", [False, True])

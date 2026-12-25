@@ -134,12 +134,12 @@ function settings() {
     } else {
         body = `<div class="ess-panel-head"><div><h2>Ship Fixer</h2><p>How !fixship and the admin fix behave: cooldowns, transfers and respawn.</p></div></div>
             <section class="ess-card ess-settings-card"><div class="ess-settings-head"><h3>Core</h3><span class="ess-count">14</span></div><div class="ess-settings-grid">
-            ${setting("Ship Fixer Cooldown In Seconds", "Player fixship cooldown in seconds.", num(300))}
-            ${setting("Ship Fixer Confirmation In Seconds", "Fixship confirmation window in seconds.", num(30))}
+            ${setting("Ship Fixer Cooldown In Seconds", "Player fixship cooldown in seconds. Admins with admin mode on (Alt+F10) have none.", num(300))}
+            ${setting("Ship Fixer Confirmation In Seconds", "Fixship confirmation window in seconds. Admins with admin mode on (Alt+F10) are not asked.", num(30))}
             ${setting("Ship Fixer Player Command Enabled", "Allow player fixship command.", sw(true))}
             ${setting("Ship Fixer Faction Enabled", "Allow faction ownership to satisfy player fixship ownership checks.", sw(false))}
-            ${setting("Ship Fixer In Parallel", "Process fixship grids in parallel.", sw(true))}
-            ${setting("Ship Fixer Speed Threshold Mps", "Moving ships faster than this (m/s) use a safe spawn search instead of the original position.", num(5))}
+            ${setting("Ship Fixer In Parallel", "Build the grids of a fixed ship on several threads. The server waits for them either way.", sw(true))}
+            ${setting("Ship Fixer Speed Threshold Mps", "Moving ships faster than this (m/s) use a safe spawn search instead of the original position. A ship locked to something that isn't fixed keeps its place.", num(5))}
             </div></section>`;
     }
     return `<section class="ess-panel ess-settings-panel"><div class="ess-config-layout"><nav class="ess-config-nav">${rail}</nav><div class="ess-config-body">${body}</div></div></section>${state.group === "profiles" ? "" : savebar()}`;

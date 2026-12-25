@@ -467,7 +467,10 @@ class Client:
             )
 
     def _write_configs(self) -> None:
-        legacy = self.pulsar / "Legacy"
+        # Pulsar's data folder is Interim, or Legacy in an older install
+        data = self.pulsar / "Interim"
+        if not data.is_dir():
+            data = self.pulsar / "Legacy"
         sources = {
             "remote": (REMOTE_REPO, "Remote.xml"),
             "direct-transport": (
@@ -476,10 +479,10 @@ class Client:
             ),
         }
         sources.update(dev_folders("ES_CLIENT_DEV_FOLDERS"))
-        (legacy / "Profiles" / "Current.xml").write_text(
+        (data / "Profiles" / "Current.xml").write_text(
             profile_xml(list(sources)), encoding="utf-8"
         )
-        write_sources(legacy / "Sources" / "sources.xml", sources)
+        write_sources(data / "Sources" / "sources.xml", sources)
         self.appdata.mkdir(parents=True, exist_ok=True)
         (self.appdata / "Remote.cfg").write_text(
             '<?xml version="1.0" encoding="utf-8"?>\n'
@@ -505,7 +508,12 @@ class Client:
         self._write_configs()
         self.log.unlink(missing_ok=True)
         start_process(
-            [self.launcher, *self.args(server_port)],
+            [
+                PARALLEL / "no-steam-home.sh",
+                "--",
+                self.launcher,
+                *self.args(server_port),
+            ],
             CLIENT_GIB,
             self.pulsar,
             self.launch_log,

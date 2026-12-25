@@ -275,7 +275,7 @@ public class PluginConfig : PluginSdk.Config.PluginConfig, IPluginConfig
         set => SetField(ref field, value);
     }
 
-    [IntOption(0, int.MaxValue, "Player fixship cooldown in seconds.", Parent = "shipfixer-core")]
+    [IntOption(0, int.MaxValue, "Player fixship cooldown in seconds. Admins with admin mode on (Alt+F10) have none.", Parent = "shipfixer-core")]
     public int ShipFixerCooldownInSeconds
     {
         get;
@@ -285,7 +285,7 @@ public class PluginConfig : PluginSdk.Config.PluginConfig, IPluginConfig
     [IntOption(
         0,
         int.MaxValue,
-        "Fixship confirmation window in seconds.",
+        "Fixship confirmation window in seconds. Admins with admin mode on (Alt+F10) are not asked.",
         Parent = "shipfixer-core"
     )]
     public int ShipFixerConfirmationInSeconds
@@ -318,7 +318,7 @@ public class PluginConfig : PluginSdk.Config.PluginConfig, IPluginConfig
         set => SetField(ref field, value);
     }
 
-    [BoolOption("Process fixship grids in parallel.", Parent = "shipfixer-core")]
+    [BoolOption("Build the grids of a fixed ship on several threads. The server waits for them either way.", Parent = "shipfixer-core")]
     public bool ShipFixerInParallel
     {
         get;
@@ -356,7 +356,7 @@ public class PluginConfig : PluginSdk.Config.PluginConfig, IPluginConfig
     [DoubleOption(
         0,
         100,
-        "Moving ships faster than this (m/s) use a safe spawn search instead of the original position.",
+        "Moving ships faster than this (m/s) use a safe spawn search instead of the original position. A ship locked to something that isn't fixed keeps its place.",
         Parent = "shipfixer-core"
     )]
     public double ShipFixerSpeedThresholdMps
@@ -365,7 +365,7 @@ public class PluginConfig : PluginSdk.Config.PluginConfig, IPluginConfig
         set => SetField(ref field, value);
     } = 5;
 
-    [BoolOption("Include grids docked by connectors in the fix.", Parent = "shipfixer-core")]
+    [BoolOption("Include grids docked by connectors in the fix. When off they stay as they are, and stay docked.", Parent = "shipfixer-core")]
     public bool ShipFixerIncludeConnectorDocked
     {
         get;

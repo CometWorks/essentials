@@ -14,4 +14,5 @@ public enum ShipFixerResult
     PlayersWereEjected,
     GridMoving,
     TransferLimitsExceeded,
+    Refused,
 }

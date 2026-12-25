@@ -6,7 +6,9 @@ chat commands and checks the world through the test probe.
 
 **Status:** restored during the Sens Essentials rebase. The tests still call the
 pre-merge command paths and expect some pre-merge replies; porting them to the
-`!ess` / `!ess admin` surface and the merged command messages is pending. The
+`!ess` / `!ess admin` surface and the merged command messages is pending, except
+for the ship fixer tests (`test_shipfixer.py`, `test_shipfixer_links.py`), which
+are up to date. The
 C# tests in `../Essentials.Tests` and the Docker suite in `../e2e` are the
 verified checks for the merged branch.
 

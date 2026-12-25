@@ -49,7 +49,11 @@ public class Probe : IPlugin
     public void Init(object gameInstance) =>
         ServerCommands.Register(Assembly.GetExecutingAssembly(), typeof(ProbeCommands));
 
-    public void Update() { }
+    public void Update()
+    {
+        FileCommands.Update();
+        LinkWatch.Update();
+    }
 
     public void Dispose() { }
 }
@@ -67,12 +71,14 @@ public sealed class ProbeCommands : CommandModule
     private static Assembly Essentials =>
         AppDomain
             .CurrentDomain.GetAssemblies()
-            .First(a => a.GetType("ServerPlugin.AutoCommands.AutoCommandExecutor") != null);
+            .First(a => a.GetType("ServerPlugin.Features.Grids.ShipFixerCore") != null);
 
-    private static Type EssType(string name) => Essentials.GetType(name, true);
+    // By the bare name: the namespaces follow the feature folders and move with them
+    private static Type EssType(string name) =>
+        Essentials.GetTypes().First(t => t.Name == name && !t.IsNested);
 
     private static object Plugin =>
-        EssType("ServerPlugin.Plugin").GetProperty("Instance").GetValue(null);
+        Essentials.GetType("ServerPlugin.Plugin").GetProperty("Instance").GetValue(null);
 
     private static object Get(object target, string name)
     {
@@ -133,10 +139,14 @@ public sealed class ProbeCommands : CommandModule
         foreach (
             string name in new[]
             {
-                "ServerPlugin.Commands.EssentialsModule",
-                "ServerPlugin.Commands.ShipFixerCommands",
-                "ServerPlugin.Commands.StoneCommand",
-                "ServerPlugin.ChatMuteService",
+                "HomeInfoCommands",
+                "GridWorkflowCommands",
+                "EntityGridMaintenanceCommands",
+                "PcuTransferCommands",
+                "MaintenanceConfirmationStore",
+                "ShipFixerCommands",
+                "StoneCommand",
+                "ChatMuteService",
             }
         )
         {
@@ -151,14 +161,11 @@ public sealed class ProbeCommands : CommandModule
         }
 
         // The homes are cached; the file goes too
-        EssType("ServerPlugin.HomeStore").GetField("store", Any).SetValue(null, null);
+        EssType("HomeStore").GetField("store", Any).SetValue(null, null);
         File.Delete(Path.Combine(MyFileSystem.UserDataPath, "Essentials.Homes.xml"));
 
         object executor = Get(Plugin, "AutoCommands");
-        foreach (object sequence in (IList)Get(executor, "running"))
-            sequence.GetType().GetMethod("ForceComplete").Invoke(sequence, null);
-        ((IList)Get(executor, "running")).Clear();
-        ((IDictionary)Get(executor, "schedules")).Clear();
+        ((IDictionary)Get(executor, "runtimes")).Clear();
         executor.GetType().GetMethod("ResetVoteState").Invoke(executor, null);
 
         object notices = Get(Plugin, "cleanupLookNotifications");
@@ -331,14 +338,16 @@ public sealed class ProbeCommands : CommandModule
                 path,
                 out MyObjectBuilder_Definitions definitions
             )
-            || definitions.Prefabs == null
         )
             return Ok("spawn", "bad file");
 
+        // Prefabs as the suite writes them, or a player's blueprint
+        IEnumerable<MyObjectBuilder_CubeGrid> builders =
+            definitions.Prefabs?.SelectMany(p => p.CubeGrids)
+            ?? definitions.ShipBlueprints?.SelectMany(p => p.CubeGrids)
+            ?? Enumerable.Empty<MyObjectBuilder_CubeGrid>();
         var ids = new List<long>();
-        foreach (
-            MyObjectBuilder_CubeGrid builder in definitions.Prefabs.SelectMany(p => p.CubeGrids)
-        )
+        foreach (MyObjectBuilder_CubeGrid builder in builders)
         {
             if (MyEntities.TryGetEntityById(builder.EntityId, out MyEntity old))
                 old.Close();
@@ -348,6 +357,142 @@ public sealed class ProbeCommands : CommandModule
         }
 
         return Ok("spawn", string.Join(" ", ids));
+    }
+
+    [Command(
+        "registered",
+        "Whether the game thread and a worker thread find an entity by its id, closed ones included."
+    )]
+    [Permission(MyPromoteLevel.Admin)]
+    public string Registered(long id)
+    {
+        bool worker = false;
+        var thread = new System.Threading.Thread(() =>
+            worker = MyEntityIdentifier.GetEntityById(id, allowClosed: true) != null
+        );
+        thread.Start();
+        thread.Join();
+        return Ok(
+            "registered",
+            $"{MyEntityIdentifier.GetEntityById(id, allowClosed: true) != null} {worker}"
+        );
+    }
+
+    [Command(
+        "links",
+        "Writes every grid, block and link of the world to a file in the data folder."
+    )]
+    [Permission(MyPromoteLevel.Admin)]
+    public string DumpLinks(string file)
+    {
+        Links.Dump(Path.Combine(MyFileSystem.UserDataPath, file));
+        return Ok("links", "written");
+    }
+
+    [Command("watch", "Counts the world's links after each of the next ticks, into a file.")]
+    [Permission(MyPromoteLevel.Admin)]
+    public string Watch(int ticks, string file)
+    {
+        LinkWatch.Start(ticks, Path.Combine(MyFileSystem.UserDataPath, file));
+        return Ok("watch", "started");
+    }
+
+    [Command("lock", "Locks a connector or a landing gear, or unlocks it.")]
+    [Permission(MyPromoteLevel.Admin)]
+    public string Lock(long blockId, bool on = true)
+    {
+        switch (MyEntities.GetEntityById(blockId))
+        {
+            case MyShipConnector connector when on:
+                connector.TryConnect();
+                return Ok("lock", connector.Connected ? "locked" : "no");
+            case MyShipConnector connector:
+                connector.TryDisconnect();
+                return Ok("lock", "unlocked");
+            case SpaceEngineers.Game.Entities.Blocks.MyLandingGear gear:
+                gear.RequestLock(on);
+                return Ok("lock", gear.GetAttachedEntity() != null ? "locked" : "no");
+            default:
+                return Ok("lock", "none");
+        }
+    }
+
+    [Command("lockat", "Locks the connector or landing gear at a grid's cell.")]
+    [Permission(MyPromoteLevel.Admin)]
+    public string LockAt(long gridId, int x, int y, int z) =>
+        Lock(
+            (MyEntities.GetEntityById(gridId) as MyCubeGrid)
+                ?.GetCubeBlock(new Vector3I(x, y, z))
+                ?.FatBlock?.EntityId
+                ?? 0
+        );
+
+    [Command("planet", "Makes a planet around a point.")]
+    [Permission(MyPromoteLevel.Admin)]
+    public string Planet(string generator, float diameter, double x, double y, double z)
+    {
+        // The storage is a cube with a power of two edge and the planet in its middle
+        double half = MathHelper.GetNearestBiggerPowerOfTwo((int)diameter) / 2.0;
+        IMyVoxelBase planet = MyAPIGateway.Session.VoxelMaps.SpawnPlanet(
+            generator,
+            diameter,
+            1353915701,
+            new Vector3D(x, y, z) - half
+        );
+        return Ok("planet", (planet?.EntityId ?? 0).ToString(CultureInfo.InvariantCulture));
+    }
+
+    [Command("ground", "The point of the planet's surface nearest to a point.")]
+    [Permission(MyPromoteLevel.Admin)]
+    public string Ground(double x, double y, double z)
+    {
+        var point = new Vector3D(x, y, z);
+        MyPlanet planet = MyGamePruningStructure.GetClosestPlanet(point);
+        return Ok(
+            "ground",
+            planet == null ? "none" : V(planet.GetClosestSurfacePointGlobal(point))
+        );
+    }
+
+    [Command("remove", "Closes a grid.")]
+    [Permission(MyPromoteLevel.Admin)]
+    public string Remove(long gridId)
+    {
+        MyEntities.GetEntityById(gridId)?.Close();
+        return Ok("remove", "done");
+    }
+
+    [Command("build", "Adds a block to a grid and gives its entity id.")]
+    [Permission(MyPromoteLevel.Admin)]
+    public string Build(
+        long gridId,
+        string type,
+        string subtype,
+        int x,
+        int y,
+        int z,
+        string forward,
+        string up,
+        long owner
+    )
+    {
+        var builder = (MyObjectBuilder_CubeBlock)
+            MyObjectBuilderSerializerKeen.CreateNewObject(
+                MyObjectBuilderType.Parse("MyObjectBuilder_" + type),
+                subtype
+            );
+        builder.EntityId = MyEntityIdentifier.AllocateId();
+        builder.Min = new Vector3I(x, y, z);
+        builder.BlockOrientation = new SerializableBlockOrientation(
+            (Base6Directions.Direction)Enum.Parse(typeof(Base6Directions.Direction), forward),
+            (Base6Directions.Direction)Enum.Parse(typeof(Base6Directions.Direction), up)
+        );
+        builder.Owner = builder.BuiltBy = owner;
+        IMySlimBlock block = ((IMyCubeGrid)MyEntities.GetEntityById(gridId)).AddBlock(
+            builder,
+            false
+        );
+        return Ok("build", block == null ? "no" : $"{block.FatBlock?.EntityId ?? 0}");
     }
 
     [Command("grid", "A grid on the server.")]
@@ -637,7 +782,11 @@ public sealed class ProbeCommands : CommandModule
     [Permission(MyPromoteLevel.Admin)]
     public string Promote(ulong steamId, MyPromoteLevel level)
     {
-        MySession.Static.SetUserPromoteLevel(steamId, level);
+        // The game refuses to make anyone an Owner, which the server's administrators are
+        if (level == MyPromoteLevel.Owner)
+            MySession.Static.PromotedUsers[steamId] = level;
+        else
+            MySession.Static.SetUserPromoteLevel(steamId, level);
         return Ok("promote", MySession.Static.GetUserPromoteLevel(steamId).ToString());
     }
 
