@@ -59,6 +59,18 @@ public sealed class PermissionDecisionTests : IDisposable
         Assert.True(CommandPermissions.IsAllowed(None("Other"), "!ess fixship"));
     }
 
+    // The host takes both forms of the prefix, so a rule has to hold for both
+    [Theory]
+    [InlineData("!ess fixship")]
+    [InlineData("\uFF01ess fixship")]
+    public void A_deny_holds_for_both_forms_of_the_prefix(string line)
+    {
+        config.PlayerPermissions = [Deny("Tester", "fixship")];
+
+        Assert.False(CommandPermissions.IsAllowed(None("Tester"), line));
+        Assert.True(CommandPermissions.IsAllowed(None("Other"), line));
+    }
+
     [Fact]
     public void The_longest_matching_rule_wins()
     {
