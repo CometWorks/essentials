@@ -155,7 +155,7 @@ public static class CommandPermissions
 
         // The host runs a line only when its first character is the command prefix; every other chat
         // line is plain chat, whatever words it holds, and no rule applies to it.
-        if (string.IsNullOrEmpty(commandLine) || commandLine[0] != '!')
+        if (string.IsNullOrEmpty(commandLine) || !IsCommandPrefix(commandLine[0]))
             return RuleOutcome.NoRule;
 
         if (!TryGetPath(commandLine, out path))
@@ -268,6 +268,9 @@ public static class CommandPermissions
         return true;
     }
 
+    // The host takes the full-width form as well, which Chinese and Japanese input methods type.
+    private static bool IsCommandPrefix(char c) => c == '!' || c == '\uFF01';
+
     private static bool IsRoot(string word) => word.Equals(Root, StringComparison.OrdinalIgnoreCase);
 
     private static bool TryTokenize(string commandLine, out List<string> tokens)
@@ -277,7 +280,7 @@ public static class CommandPermissions
             return false;
 
         string line = commandLine.Trim();
-        if (line[0] == '!')
+        if (IsCommandPrefix(line[0]))
             line = line.Substring(1);
 
         tokens = TokenizeLikeHost(line);
@@ -700,7 +703,7 @@ internal static class CommandPermissionPatch
     private static LentRun pending;
 
     [EnsureCodeTarget(typeof(CommandDispatcher), nameof(CommandDispatcher.Handle))]
-    [EnsureCode("81a0dfca")]
+    [EnsureCode("81a0dfca|27b457aa")]
     public static bool Prefix(CommandDispatcher __instance, object[] __args, ref bool __result)
     {
         try
