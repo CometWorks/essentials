@@ -156,7 +156,7 @@ All of it is public and anonymous. Nothing needs a login, a token or a maintaine
 | NuGet packages for the Essentials Quasar plugin (SimpleDiscordNet, ASP.NET Core components) at image build, and for the compile check of the Essentials server plugin (Harmony, Mono.Cecil) when the data is prepared | nuget.org | small |
 | `pytest` and `playwright` (pip), `axe-core` (npm), at image build | PyPI, npm | small |
 | SteamCMD's own update, on its first run | Steam | small |
-| MagnetarHub's plugin list and Magnetar's own compatibility plugins, when the server starts | GitHub (`CometWorks`) | small |
+| Magnetar Hub's plugin list and Magnetar's own compatibility plugins, when the server starts | GitHub (`CometWorks`) | small |
 
 The Playwright version is pinned in `tests/e2e/Dockerfile` (`PLAYWRIGHT_VERSION`, also a variable of
 the compose file) and is the version of both the image and the `playwright` package, which must be

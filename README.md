@@ -159,7 +159,7 @@ Builds deploy nothing by default. To copy the build into `<MagnetarData>/Local`,
 - `QuasarPlugin/Essentials.Quasar.Browser` is the Quasar WebAssembly browser assembly holding the admin page.
 - `Contracts/EssentialsQuasarUi.cs` holds the DTOs and operation names shared by those two assemblies.
 - `tests/Essentials.Tests` contains the C# unit tests; `tests/regions` the region tests; `tests/test_commands_doc.py` checks the generated command reference.
-- `Essentials.xml` is the MagnetarHub plugin registration template.
+- `Essentials.xml` is the Magnetar Hub plugin registration template.
 - `quasar-plugin.json` is the Quasar plugin descriptor.
 
 ## Unit tests
@@ -240,4 +240,4 @@ checked by hand on a test server.
 
 ## Publishing
 
-Register server plugins in [MagnetarHub](https://github.com/viktor-ferenczi/MagnetarHub), so they become available in Magnetar.
+Register server plugins in [Magnetar Hub](https://github.com/viktor-ferenczi/MagnetarHub), so they become available in Magnetar.
