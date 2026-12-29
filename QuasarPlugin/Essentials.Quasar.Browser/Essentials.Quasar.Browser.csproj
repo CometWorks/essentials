@@ -41,7 +41,7 @@
     <Compile Include="..\..\Contracts\EssentialsQuasarUi.cs" Link="Contracts\EssentialsQuasarUi.cs" />
   </ItemGroup>
 
-  <!-- Native Quasar controls and services. The host supplies the assembly; QuasarHub
+  <!-- Native Quasar controls and services. The host supplies the assembly; Quasar Hub
        passes its worker copy as -p:QuasarUiAbstractionsAssembly. A source checkout
        builds the project instead. -->
   <ItemGroup Condition="'$(QuasarUiAbstractionsAssembly)' != '' and Exists('$(QuasarUiAbstractionsAssembly)')">
