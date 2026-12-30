@@ -703,7 +703,7 @@ internal static class CommandPermissionPatch
     private static LentRun pending;
 
     [EnsureCodeTarget(typeof(CommandDispatcher), nameof(CommandDispatcher.Handle))]
-    [EnsureCode("81a0dfca|27b457aa")]
+    [EnsureCode("81a0dfca|27b457aa|e01cb1c9")]
     public static bool Prefix(CommandDispatcher __instance, object[] __args, ref bool __result)
     {
         try
