@@ -147,8 +147,7 @@ public sealed class PermissionDecisionTests : IDisposable
         }
         finally
         {
-            foreach (MethodBase patched in harmony.GetPatchedMethods().ToList())
-                harmony.Unpatch(patched, HarmonyPatchType.All, harmony.Id);
+            CommandPermissions.Uninstall(harmony);
         }
     }
 
