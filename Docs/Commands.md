@@ -248,4 +248,5 @@ Commands without an explicit level require **Admin**.
 - Command permission rules can further restrict any path; see the Permissions tab.
 - If Essentials cannot apply its permission rules on a server, the log says so. While the rules are
   switched on, only Admins and Owners can then use commands, including those of other plugins.
+  If that is not possible either, `!ess admin permissions on` leaves the rules off.
 - The server console may run every command.

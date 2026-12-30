@@ -86,6 +86,21 @@ public sealed class CommandLockdownTests : IDisposable
     }
 
     [Fact]
+    public void Switching_on_stays_on_when_commands_can_be_kept_to_admins()
+    {
+        using CommandHarness harness = new CommandHarness(typeof(PermissionsCommands));
+        harness.Config = config;
+        config.EnableCommandPermissions = false;
+
+        CommandHarness.RecordedReply on = Assert.Single(
+            harness.Run(Callers.Admin, "!ess admin permissions on")
+        );
+
+        Assert.Contains("Only Admins and Owners", on.Text, StringComparison.Ordinal);
+        Assert.True(config.EnableCommandPermissions);
+    }
+
+    [Fact]
     public void An_unknown_host_is_reported_once()
     {
         ServerCommands.Registrar = null;

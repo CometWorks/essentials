@@ -990,9 +990,12 @@ public sealed class PermissionsCommands : CommandModule
         config.EnableCommandPermissions = true;
         if (CommandPermissions.IsInstalled)
             return "Command permissions are now on.";
-        return CommandPermissions.UpdateLockdown(EssentialsPorts.Log())
-            ? "Command permissions are now on, but the rules cannot be enforced on this server. Only Admins and Owners can use commands. See the server log."
-            : "Command permissions are now on, but they cannot be enforced on this server. See the server log.";
+        if (CommandPermissions.UpdateLockdown(EssentialsPorts.Log()))
+            return "Command permissions are now on, but the rules cannot be enforced on this server. Only Admins and Owners can use commands. See the server log.";
+
+        // Left on, the next start would register no Essentials commands, not even the one that turns this off.
+        config.EnableCommandPermissions = false;
+        return "Command permissions are off, because they cannot be enforced on this server. See the server log.";
     }
 
     [Command("admin permissions off", "Disable command permission enforcement.")]

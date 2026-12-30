@@ -36,17 +36,27 @@ public sealed class PermissionsCommandsTests : IDisposable
     }
 
     [Fact]
-    public void Switching_on_without_the_guard_says_that_the_rules_are_not_enforced()
+    public void Switching_on_stays_off_when_nothing_can_enforce_the_rules()
     {
         CommandPermissions.IsInstalled = false;
         harness.Config = new PluginConfig { EnableCommandPermissions = false };
+        ICommandRegistrar previousHost = ServerCommands.Registrar;
+        ServerCommands.Registrar = null; // No command table to keep to Admins either.
+        try
+        {
+            CommandHarness.RecordedReply on = Assert.Single(
+                harness.Run(Callers.Admin, "!ess admin permissions on")
+            );
 
-        CommandHarness.RecordedReply on = Assert.Single(
-            harness.Run(Callers.Admin, "!ess admin permissions on")
-        );
-
-        Assert.Contains("cannot be enforced", on.Text, StringComparison.Ordinal);
-        CommandPermissions.ResetLockdown();
+            Assert.Contains("are off", on.Text, StringComparison.Ordinal);
+            Assert.Contains("cannot be enforced", on.Text, StringComparison.Ordinal);
+            Assert.False(harness.Config.EnableCommandPermissions);
+        }
+        finally
+        {
+            CommandPermissions.ResetLockdown();
+            ServerCommands.Registrar = previousHost;
+        }
     }
 
     [Fact]
