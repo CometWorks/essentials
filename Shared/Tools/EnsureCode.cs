@@ -73,6 +73,20 @@ public class EnsureCode : Attribute
         return validateAttribute.VerifyMethod(patchMethod);
     }
 
+    private static void LogOtherTranspilers(MethodBase target, Type patchType)
+    {
+        var others = Harmony
+            .GetPatchInfo(target)
+            ?.Transpilers.Where(t => t.PatchMethod.DeclaringType?.Assembly != patchType.Assembly)
+            .Select(t => t.owner)
+            .Distinct()
+            .ToList();
+        if (others?.Count > 0)
+            Plugin.Common.Logger?.Info(
+                $"{target.DeclaringType?.Name}.{target.Name} is also transpiled by {string.Join(", ", others)}"
+            );
+    }
+
     private IEnumerable<CodeChange> VerifyMethod(MethodInfo patchMethod)
     {
         Plugin.Common.Logger?.Debug(
@@ -111,6 +125,8 @@ public class EnsureCode : Attribute
             string actual = targetHash.ToString("x8", CultureInfo.InvariantCulture);
             if (!IsAllowed(actual))
                 yield return new CodeChange(target, null, allowedHashes, actual);
+            else
+                LogOtherTranspilers(target, patchType);
             yield break;
         }
 
@@ -148,7 +164,10 @@ public class EnsureCode : Attribute
                         : ((ConstructorInfo)target).HashBody();
                 string actual = targetHash.ToString("x8", CultureInfo.InvariantCulture);
                 if (IsAllowed(actual))
+                {
+                    LogOtherTranspilers(target, patchType);
                     continue;
+                }
                 yield return new CodeChange(
                     target as MethodInfo,
                     target as ConstructorInfo,
@@ -204,7 +223,10 @@ public class EnsureCode : Attribute
             patchedMethod != null ? patchedMethod.HashBody() : patchedConstructor.HashBody()
         ).ToString("x8", CultureInfo.InvariantCulture);
         if (IsAllowed(methodBodyHash))
+        {
+            LogOtherTranspilers((MethodBase)patchedMethod ?? patchedConstructor, patchType);
             yield break;
+        }
 
         yield return new CodeChange(
             patchedMethod,

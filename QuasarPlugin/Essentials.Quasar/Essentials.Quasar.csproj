@@ -2,7 +2,7 @@
 
   <!-- Essentials Quasar worker adapter: services, companion channel, Discord
        commands and the SDK operations the browser page calls. Quasar builds this
-       project from QuasarHub and loads the separate browser assembly it declares. -->
+       project from Quasar Hub and loads the separate browser assembly it declares. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
