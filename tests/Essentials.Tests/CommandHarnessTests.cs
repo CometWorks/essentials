@@ -20,7 +20,8 @@ public sealed class CommandHarnessTests
         Assert.True(harness.LastHandled);
         Assert.Equal("pong", reply.Text);
         Assert.Equal("White", reply.Font);
-        Assert.Equal("harness", reply.Author);
+        // Magnetar signs replies with the module title since 2.4.3.20, before that with the prefix
+        Assert.Equal("Harness", reply.Author, ignoreCase: true);
         Assert.Empty(harness.Failures);
     }
 
