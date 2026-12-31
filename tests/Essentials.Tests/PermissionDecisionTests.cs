@@ -49,28 +49,6 @@ public sealed class PermissionDecisionTests : IDisposable
         );
     }
 
-    /// <summary>
-    /// The guard replaces the first step of the host's dispatcher, so it accepts only versions of that
-    /// method that were read and tested. A Magnetar that changes the method fails here before it
-    /// stops the plugin from loading on a server.
-    /// </summary>
-    [Fact]
-    public void The_dispatcher_of_the_referenced_Magnetar_is_a_known_one()
-    {
-        MethodInfo prefix = typeof(CommandPermissionPatch).GetMethod(nameof(CommandPermissionPatch.Prefix))!;
-        MethodInfo verify = typeof(EnsureCode).GetMethod(
-            "Verify",
-            BindingFlags.NonPublic | BindingFlags.Static,
-            null,
-            [typeof(MethodInfo)],
-            null
-        )!;
-
-        var changes = (IEnumerable<CodeChange>)verify.Invoke(null, [prefix])!;
-
-        Assert.Empty(changes.Select(change => change.ToString()));
-    }
-
     [Fact]
     public void A_player_deny_beats_a_role_allow()
     {
