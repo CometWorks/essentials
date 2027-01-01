@@ -14,20 +14,22 @@ namespace ServerPlugin.Features.Administration;
 /// Tries out the permission guard on the dispatcher of the Magnetar that is running, right after
 /// <see cref="CommandPermissions.TryInstall"/> put it there. It takes the place of a list of known
 /// dispatcher versions: any version is fine on which a denied command stays denied, however the line is
-/// written, an allowed one runs, and the host still checks the ranks.
+/// written, an allowed one runs, and the host still checks the ranks, also those of a second command on the line.
 /// <para>
 /// The lines go through a dispatcher of its own, with rules of its own, so no player, config or log sees
-/// them. They reach two commands only, which read nothing from the game and change nothing.
+/// them. They reach three commands and the help only, which read nothing from the game and change nothing.
 /// </para>
 /// </summary>
 internal static class GuardSelfCheck
 {
     private const string OpenCommand = "eco";
     private const string AdminCommand = "admin permissions";
+    private const string LentCommand = "admin permissions list";
 
     /// <summary>
     /// Ways to write <see cref="OpenCommand"/>. Every character takes the place of the '#', which finds a
-    /// new command prefix, word separator, quote, or a character the host skips or takes for a letter.
+    /// new command prefix, word separator, quote, a character the host skips or takes for a letter, a
+    /// shortened word, or a character that starts a second command.
     /// </summary>
     private static readonly string[] Spellings =
     {
@@ -40,9 +42,26 @@ internal static class GuardSelfCheck
         "!ess #eco#",
         "!ess ec#o",
         "!ess e#o",
+        "!ess ec#",
         "!ess eco#",
         "!ess eco#x",
         "#!ess eco",
+        "!ess help#!ess eco",
+        "!ess help#ess eco",
+        "!ess help # !ess eco",
+        "!ess help # ess eco",
+    };
+
+    /// <summary>
+    /// Ways to write <see cref="AdminCommand"/> behind <see cref="LentCommand"/>, which a rule allows. The
+    /// rank lent for the first must not run the second.
+    /// </summary>
+    private static readonly string[] SecondCommands =
+    {
+        "!ess admin permissions list #!ess admin permissions",
+        "!ess admin permissions list #ess admin permissions",
+        "!ess admin permissions list # !ess admin permissions",
+        "!ess admin permissions list # ess admin permissions",
     };
 
     /// <summary>The rules the calling thread's lines are judged by during the check, otherwise null.</summary>
@@ -94,21 +113,26 @@ internal static class GuardSelfCheck
                 !trial.Runs("!ess " + AdminCommand),
                 "an allowed command leaves its rank behind"
             );
-            foreach (string spelling in Spellings)
-            {
-                for (int c = char.MinValue; c <= char.MaxValue; c++)
-                {
-                    if (trial.Runs(spelling.Replace('#', (char)c)))
-                        Require(
-                            false,
-                            Inv($"a denied command runs as '{spelling}' with # = U+{c:X4}")
-                        );
-                }
-            }
+            RequireNoneRuns(trial, Spellings, "a denied command runs");
+
+            Rules.GameRolePermissions = [Rule(LentCommand, true)];
+            RequireNoneRuns(trial, SecondCommands, "the rank lent for one command runs another");
         }
         finally
         {
             Rules = null;
+        }
+    }
+
+    private static void RequireNoneRuns(Trial trial, string[] spellings, string problem)
+    {
+        foreach (string spelling in spellings)
+        {
+            for (int c = char.MinValue; c <= char.MaxValue; c++)
+            {
+                if (trial.Runs(spelling.Replace('#', (char)c)))
+                    Require(false, Inv($"{problem} as '{spelling}' with # = U+{c:X4}"));
+            }
         }
     }
 

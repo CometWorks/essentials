@@ -219,8 +219,9 @@ The logged hash can be copied back into the attribute after validating a new gam
 
 Magnetar's command dispatcher has no such check, because it changes in most Magnetar releases. When the plugin
 loads, `GuardSelfCheck` tries the permission guard out on the running dispatcher instead: denied, allowed and
-unruled commands, with every character in the places where a new prefix, separator or quote would matter. If that
-fails, the log says why and only the permission rules are affected: while they are switched on, commands need Admin.
+unruled commands, with every character in the places where a new prefix, separator, quote or second command on
+the line would matter. If that fails, the log says why and only the permission rules are affected: while they are
+switched on, commands need Admin.
 
 ## Tests
 

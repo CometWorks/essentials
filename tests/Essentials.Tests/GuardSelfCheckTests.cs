@@ -71,6 +71,12 @@ public sealed class GuardSelfCheckTests : IDisposable
     [InlineData(nameof(AnotherSeparator), "with # = U+003A")]
     [InlineData(nameof(AnotherQuote), "'!ess #eco' with # = U+0027")]
     [InlineData(nameof(SkippedCharacter), "with # = U+200B")]
+    [InlineData(nameof(ShortenedWord), "'!ess ec#' with # = U+")]
+    [InlineData(nameof(SecondCommand), "'!ess help#!ess eco' with # = U+003B")]
+    [InlineData(
+        nameof(SecondCommandThroughHandle),
+        "the rank lent for one command runs another as '!ess admin permissions list #!ess admin permissions' with # = U+003B"
+    )]
     [InlineData(nameof(NoRankCheck), "a player can run an Admin command")]
     [InlineData(nameof(NoCommands), "a command without a rule does not run")]
     public void A_dispatcher_the_guard_cannot_control_is_refused(string change, string reason)
@@ -122,6 +128,36 @@ public sealed class GuardSelfCheckTests : IDisposable
 
     private static void SkippedCharacter(ref string message) =>
         message = string.Concat(message.Split('\u200B'));
+
+    private static void ShortenedWord(ref string message)
+    {
+        if (message.Trim() == "!ess ec")
+            message = "!ess eco";
+    }
+
+    private static void SecondCommand(ref string message)
+    {
+        int end = message.IndexOf(";!", StringComparison.Ordinal);
+        if (end > 0 && message[0] == '!')
+            message = message.Substring(end + 1);
+    }
+
+    // The guard sees the second command here, but with the rank lent for the first
+    private static void SecondCommandThroughHandle(
+        CommandDispatcher __instance,
+        ref string message,
+        ref CommandCaller caller,
+        ICommandResponder responder
+    )
+    {
+        int end = message.IndexOf(";!", StringComparison.Ordinal);
+        if (end <= 0 || message[0] != '!')
+            return;
+
+        string second = message.Substring(end + 1);
+        message = message.Substring(0, end);
+        __instance.Handle(second, caller, responder);
+    }
 
     private static void NoRankCheck(ref CommandCaller caller) =>
         caller = new CommandCaller(
