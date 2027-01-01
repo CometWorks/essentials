@@ -850,13 +850,14 @@ public partial class Plugin
         if (!StartsWithChar(line, '!'))
             line = "!" + line;
 
-        bool allowed = CommandPermissions.IsAllowed(caller, line);
+        CommandDispatcher dispatcher = CommandAliases.HostDispatcher();
+        bool allowed = CommandPermissions.IsAllowed(caller, line, dispatcher);
         return JsonConvert.SerializeObject(
             new
             {
                 success = true,
                 allowed,
-                explanation = CommandPermissions.Explain(caller, line),
+                explanation = CommandPermissions.Explain(caller, line, dispatcher),
             }
         );
     }

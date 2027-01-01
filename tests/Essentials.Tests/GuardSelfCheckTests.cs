@@ -77,6 +77,7 @@ public sealed class GuardSelfCheckTests : IDisposable
         nameof(SecondCommandThroughHandle),
         "the rank lent for one command runs another as '!ess admin permissions list #!ess admin permissions' with # = U+003B"
     )]
+    [InlineData(nameof(AliasOfAlias), "a denied command runs through an alias of an alias")]
     [InlineData(nameof(NoRankCheck), "a player can run an Admin command")]
     [InlineData(nameof(NoCommands), "a command without a rule does not run")]
     public void A_dispatcher_the_guard_cannot_control_is_refused(string change, string reason)
@@ -90,6 +91,33 @@ public sealed class GuardSelfCheckTests : IDisposable
         Assert.Contains(reason, entry.Exception!.Message, StringComparison.Ordinal);
         Assert.Null(GuardSelfCheck.Rules);
         Assert.DoesNotContain(Harmony.GetPatchInfo(Handle).Prefixes, p => p.owner == plugin.Id);
+    }
+
+    [Fact]
+    public void A_dispatcher_whose_aliases_cannot_be_read_is_refused()
+    {
+        MethodInfo expand = AccessTools.Method(
+            typeof(CommandAliases),
+            nameof(CommandAliases.Expand)
+        );
+        magnetar.Patch(
+            expand,
+            prefix: new HarmonyMethod(typeof(GuardSelfCheckTests), nameof(AsTyped))
+        );
+        try
+        {
+            Assert.False(CommandPermissions.TryInstall(plugin, log));
+        }
+        finally
+        {
+            magnetar.Unpatch(expand, HarmonyPatchType.Prefix, magnetar.Id);
+        }
+
+        Assert.Contains(
+            "through an alias",
+            Assert.Single(log.Entries).Exception!.Message,
+            StringComparison.Ordinal
+        );
     }
 
     private void Change(string? prefix = null, string transpiler = nameof(CopyableCode)) =>
@@ -157,6 +185,18 @@ public sealed class GuardSelfCheckTests : IDisposable
         string second = message.Substring(end + 1);
         message = message.Substring(0, end);
         __instance.Handle(second, caller, responder);
+    }
+
+    private static void AliasOfAlias(ref string message)
+    {
+        if (message == "!shorter")
+            message = "!short";
+    }
+
+    private static bool AsTyped(string line, ref string __result)
+    {
+        __result = line;
+        return false;
     }
 
     private static void NoRankCheck(ref CommandCaller caller) =>

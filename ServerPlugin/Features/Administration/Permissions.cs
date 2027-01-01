@@ -228,16 +228,48 @@ public static class CommandPermissions
     /// that a rule allows is allowed here, whatever the caller's rank: the host
     /// still checks the rank, which <see cref="Decide"/> deals with.
     /// </summary>
-    public static bool IsAllowed(in CommandCaller caller, string commandLine) =>
-        Evaluate(caller, commandLine, out _) != RuleOutcome.Deny;
+    public static bool IsAllowed(
+        in CommandCaller caller,
+        string commandLine,
+        CommandDispatcher dispatcher = null
+    ) => Evaluate(caller, commandLine, out _, dispatcher) != RuleOutcome.Deny;
 
     /// <summary>
     /// What the rules say about <paramref name="commandLine"/> for the caller: nothing, allow
     /// or deny. Console callers, Owners, a disabled master switch, unparseable lines and the
     /// permissions commands themselves (for Admins) always report no rule.
+    /// <para>
+    /// The rules judge the command that an alias of <paramref name="dispatcher"/> stands for. A rule that
+    /// denies the alias by its own name counts as well.
+    /// </para>
     /// </summary>
-    internal static RuleOutcome Evaluate(in CommandCaller caller, string commandLine, out string[] path)
+    internal static RuleOutcome Evaluate(
+        in CommandCaller caller,
+        string commandLine,
+        out string[] path,
+        CommandDispatcher dispatcher = null
+    )
     {
+        string expanded = CommandAliases.Expand(dispatcher, commandLine);
+        RuleOutcome outcome = EvaluateLine(caller, expanded, out path, out _);
+        if (
+            !ReferenceEquals(expanded, commandLine)
+            && EvaluateLine(caller, commandLine, out _, out int specificity) == RuleOutcome.Deny
+            && specificity > 0
+        )
+            return RuleOutcome.Deny;
+
+        return outcome;
+    }
+
+    private static RuleOutcome EvaluateLine(
+        in CommandCaller caller,
+        string commandLine,
+        out string[] path,
+        out int specificity
+    )
+    {
+        specificity = -1;
         path = Array.Empty<string>();
         if (!IsEnabled || caller.IsConsole || caller.PromoteLevel == MyPromoteLevel.Owner)
             return RuleOutcome.NoRule;
@@ -287,6 +319,7 @@ public static class CommandPermissions
             best = Better(best, rule, path);
         }
 
+        specificity = best.Rank;
         if (best.Rank < 0)
             return RuleOutcome.NoRule;
 
@@ -303,18 +336,25 @@ public static class CommandPermissions
     /// <see cref="MaxLentLevel"/>; a command above that is left to the host, which refuses it.
     /// </para>
     /// </summary>
-    internal static GuardAction Decide(in CommandCaller caller, string commandLine, CommandLevelTable levels)
+    internal static GuardAction Decide(
+        in CommandCaller caller,
+        string commandLine,
+        CommandLevelTable levels,
+        CommandDispatcher dispatcher = null
+    )
     {
-        RuleOutcome outcome = Evaluate(caller, commandLine, out string[] path);
+        RuleOutcome outcome = Evaluate(caller, commandLine, out string[] path, dispatcher);
         if (outcome == RuleOutcome.Deny)
             return GuardAction.Refuse;
 
         if (outcome != RuleOutcome.Allow || levels == null)
             return GuardAction.Run;
 
-        // Only the Essentials root has a table. A line for another root, or one that reached
-        // Essentials through a host alias, is left to the host.
-        if (!TryTokenize(commandLine, out List<string> tokens) || !IsRoot(tokens[0]))
+        // Only the Essentials root has a table. A line for another root is left to the host.
+        if (
+            !TryTokenize(CommandAliases.Expand(dispatcher, commandLine), out List<string> tokens)
+            || !IsRoot(tokens[0])
+        )
             return GuardAction.Run;
 
         if (!levels.TryResolve(path, out MyPromoteLevel required))
@@ -506,16 +546,20 @@ public static class CommandPermissions
     }
 
     /// <summary>Describes the effective decision for one caller and command.</summary>
-    public static string Explain(in CommandCaller caller, string commandLine)
+    public static string Explain(
+        in CommandCaller caller,
+        string commandLine,
+        CommandDispatcher dispatcher = null
+    )
     {
-        if (!TryGetPath(commandLine, out string[] path))
+        if (!TryGetPath(CommandAliases.Expand(dispatcher, commandLine), out string[] path))
             return "That line is not a restrictable command.";
 
         string command = path.Length == 0 ? "(root)" : JoinWith(' ', path);
         if (!IsEnabled)
             return $"Permissions are off; '{command}' is allowed.";
 
-        GuardAction action = Decide(caller, commandLine, LevelProvider());
+        GuardAction action = Decide(caller, commandLine, LevelProvider(), dispatcher);
         switch (action.Kind)
         {
             case GuardKind.Refuse:
@@ -820,14 +864,18 @@ internal static class CommandPermissionPatch
                 GuardSelfCheck.Rules == null
                     ? CommandPermissions.LevelProvider()
                     : CommandPermissions.DefaultLevels();
-            GuardAction action = CommandPermissions.Decide(caller, message, levels);
+            GuardAction action = CommandPermissions.Decide(caller, message, levels, __instance);
             if (action.Kind == GuardKind.Run)
                 return true;
 
             ICommandResponder responder = __args[2] as ICommandResponder;
             if (action.Kind == GuardKind.Refuse)
             {
-                CommandPermissions.LogDenied(caller, message, levels);
+                CommandPermissions.LogDenied(
+                    caller,
+                    CommandAliases.Expand(__instance, message),
+                    levels
+                );
                 responder?.Send(
                     CommandReply.Error("You do not have permission to use that command.")
                         .WithAuthor("Essentials"),
@@ -1065,7 +1113,11 @@ public sealed class PermissionsCommands : CommandModule
             EssentialsPorts.Admin.GetPromoteLevel(player.SteamId)
         );
 
-        return CommandPermissions.Explain(caller, "!" + command.TrimStart('!'));
+        return CommandPermissions.Explain(
+            caller,
+            "!" + command.TrimStart('!'),
+            CommandAliases.HostDispatcher()
+        );
     }
 
     private static void AddRules(
