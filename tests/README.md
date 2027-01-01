@@ -13,6 +13,7 @@ Essentials has these checks. The unit, region, static and Docker checks run on a
 | In-game suite | `tests/in-game` | A game client, the `se` workspace, Remote and DirectTransport | `uv run pytest tests/in-game -n 6` |
 | Ship fixer links | `tests/in-game/test_shipfixer_links.py` | As above, without a game client | `uv run pytest tests/in-game/test_shipfixer_links.py` |
 | Ship fixer on a cluster | `tests/cluster/fixship_scenario.py` | A `cluster` checkout with its test bench set up | `python tests/cluster/fixship_scenario.py <cluster checkout>` with the bench's virtualenv |
+| `!ess entities refresh` next to a large base, with network delay | `tests/cluster/refresh_scenario.py` | The same, and `tc` (Linux only) | `unshare -rn python tests/cluster/refresh_scenario.py <cluster checkout>` with the bench's virtualenv. The plugins must be in the bench's cache: the namespace has no internet |
 
 `scripts/test.ps1` (Windows) and `scripts/test.sh` (Linux) lint the shell scripts, build the
 solution and run the unit tests, the region tests and the static checks.

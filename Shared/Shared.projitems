@@ -12,6 +12,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Config\IPluginConfig.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Config\PersistentConfig.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Core\LocalClock.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Core\PacedQueue.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Core\StepDirector.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Core\WorldSession.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Logging\IPluginLogger.cs" />

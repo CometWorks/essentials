@@ -171,6 +171,7 @@ public sealed partial class Plugin : IPlugin, ICommonPlugin
             MotdFeature.Clear();
             BackpacksFeature.Hook();
             SuitRefillFeature.Clear();
+            ReplicationRefresh.Clear();
 
             sessionMultiplayer = MyMultiplayer.Static;
             if (sessionMultiplayer != null)
@@ -203,6 +204,7 @@ public sealed partial class Plugin : IPlugin, ICommonPlugin
             BackpacksFeature.Unhook();
             BackpacksFeature.Clear();
             SuitRefillFeature.Clear();
+            ReplicationRefresh.Clear();
             MotdFeature.Clear();
         }
         catch (Exception e)
@@ -254,6 +256,7 @@ public sealed partial class Plugin : IPlugin, ICommonPlugin
             featureGuard.Run("Auto commands", static executor => executor?.Update(), AutoCommands);
         featureGuard.Run("Cleanup notifications", static look => look?.Update(), cleanupLookNotifications);
         featureGuard.Run("Region indicators", RegionIndicators.Update, Tick);
+        featureGuard.Run("Replication refresh", ReplicationRefresh.Update, Tick);
         featureGuard.Run("Ship fixer cluster", ShipFixerCluster.Update, Tick);
         featureGuard.Run("Cluster commands", ClusterCommands.Update, Tick);
     }
