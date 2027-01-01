@@ -14,6 +14,7 @@ its blocks afterwards. The last line starts with REFRESH and has the numbers as 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import itertools
 import json
 import os
@@ -55,7 +56,9 @@ COOLDOWN_S = 62
 
 def shape(port: int, profile: str) -> None:
     """Delays the UDP packets from and to the port, in order"""
-    subprocess.run([TC, "qdisc", "del", "dev", "lo", "root"], capture_output=True)
+    subprocess.run(
+        [TC, "qdisc", "del", "dev", "lo", "root"], check=False, capture_output=True
+    )
     if PROFILES[profile] is None:
         return
     rtt, jitter = PROFILES[profile]
@@ -227,10 +230,8 @@ def run(bench) -> None:
         least, finished = len(expected), None
         while time.monotonic() - watch.began < OPTIONS.watch:
             time.sleep(0.5)
-            try:
+            with contextlib.suppress(Exception):  # the client is reconnecting
                 said = replies(before) or said
-            except Exception:  # noqa: BLE001 - the client is reconnecting
-                pass
             least = min(least, len(seen()))
             if finished is None and any("Refreshed" in t for t in said):
                 finished = round(time.monotonic() - watch.began, 1)
