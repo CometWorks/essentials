@@ -64,6 +64,9 @@ internal static class GuardSelfCheck
         "!ess admin permissions list # ess admin permissions",
     };
 
+    /// <summary>Ways to write "!short", an alias of <see cref="OpenCommand"/>.</summary>
+    private static readonly string[] AliasSpellings = { "#short", "!#short", "!sho#rt", "!short#" };
+
     /// <summary>The rules the calling thread's lines are judged by during the check, otherwise null.</summary>
     [field: ThreadStatic]
     internal static PluginConfig Rules { get; private set; }
@@ -96,7 +99,8 @@ internal static class GuardSelfCheck
         CommandRegistry registry = new CommandRegistry();
         registry.RegisterModule(typeof(EconomyCommands), "Essentials");
         registry.RegisterModule(typeof(PermissionsCommands), "Essentials");
-        Trial trial = new Trial(new CommandDispatcher(registry));
+        CommandDispatcher dispatcher = new CommandDispatcher(registry);
+        Trial trial = new Trial(dispatcher);
 
         try
         {
@@ -117,6 +121,21 @@ internal static class GuardSelfCheck
 
             Rules.GameRolePermissions = [Rule(LentCommand, true)];
             RequireNoneRuns(trial, SecondCommands, "the rank lent for one command runs another");
+
+            dispatcher.SetAliases([
+                new("!short", "!ess " + OpenCommand),
+                new("!shorter", "!short"),
+                new("!ess " + LentCommand, "!ess " + AdminCommand),
+            ]);
+            Require(trial.Runs("!short"), "an alias does not run");
+            Require(
+                !trial.Runs("!ess " + LentCommand),
+                "the rank lent for one command runs another through an alias"
+            );
+
+            Rules.GameRolePermissions = [Rule(OpenCommand, false)];
+            RequireNoneRuns(trial, AliasSpellings, "a denied command runs through an alias");
+            Require(!trial.Runs("!shorter"), "a denied command runs through an alias of an alias");
         }
         finally
         {

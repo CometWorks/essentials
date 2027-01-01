@@ -33,7 +33,7 @@ Version 1.1.3 and later need Space Engineers 1.211.018 or later.
   speed. A Space Master or higher with admin mode on (Alt+F10) fixes any grid
   with one `!fixship`, without a cooldown.
 - **Command permissions** — per-player, per-game-role and per-Discord-role rules,
-  enforced before the command runs.
+  enforced before the command runs. A rule for a command also covers its chat aliases.
 - **Discord** — a `/essentials` slash command with autocomplete, role rules and
   confirmation buttons, plus a filtered log relay of every Magnetar plugin's log that posts
   under the server's name and sends long entries in full. No webhooks; the Quasar bot posts.
