@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using System.Text;
 using HarmonyLib;
 using PluginSdk.Commands;
@@ -83,15 +85,18 @@ public static class CommandPermissions
         return table;
     }
 
-    public static bool IsEnabled => ConfigProvider()?.EnableCommandPermissions == true;
+    public static bool IsEnabled => CurrentConfig()?.EnableCommandPermissions == true;
+
+    private static PluginConfig CurrentConfig() => GuardSelfCheck.Rules ?? ConfigProvider();
 
     /// <summary>
-    /// Installs the guard on the host's command dispatcher. Failure is logged as an error and
-    /// the plugin keeps running without rule enforcement, so a host update cannot
-    /// make Essentials unload.
+    /// Installs the guard on the host's command dispatcher and tries it out there. Failure is logged as
+    /// an error and the plugin keeps running without the guard, so a host update cannot make Essentials
+    /// unload; <see cref="UpdateLockdown"/> then takes over.
     /// </summary>
     public static bool TryInstall(Harmony harmony, Shared.Logging.IPluginLogger log)
     {
+        IsInstalled = false;
         try
         {
             MethodInfo target = AccessTools.Method(
@@ -120,15 +125,99 @@ public static class CommandPermissions
                     "CommandDispatcher.Handle no longer has the shape (string, in CommandCaller, ICommandResponder) returning bool."
                 );
 
-            harmony.Patch(target, prefix: new HarmonyMethod(prefix));
+            harmony.Patch(
+                target,
+                prefix: new HarmonyMethod(prefix),
+                transpiler: new HarmonyMethod(
+                    AccessTools.Method(
+                        typeof(CommandPermissionPatch),
+                        nameof(CommandPermissionPatch.ReadVolatileFieldsByReflection)
+                    )
+                )
+            );
+            IsInstalled = true;
+            GuardSelfCheck.Run();
             return true;
         }
         catch (Exception e)
         {
+            try
+            {
+                Uninstall(harmony);
+            }
+            catch (Exception failure)
+            {
+                log?.Error(failure, "The command permission guard could not be taken off again");
+            }
+
+            IsInstalled = false;
             log?.Error(
                 e,
-                "Command permission guard could not be installed; permission rules are NOT enforced"
+                "Command permission guard could not be installed; permission rules are NOT enforced. While they are switched on, only Admins and Owners can use commands"
             );
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Takes the guard off the host's dispatcher. The transpiler stays, because it changes nothing the
+    /// dispatcher does and Harmony 3.0.0-rc.11 cannot restore the method without it.
+    /// </summary>
+    internal static void Uninstall(Harmony harmony)
+    {
+        if (!IsInstalled)
+            return;
+
+        harmony.Unpatch(
+            AccessTools.Method(typeof(CommandDispatcher), nameof(CommandDispatcher.Handle)),
+            AccessTools.Method(
+                typeof(CommandPermissionPatch),
+                nameof(CommandPermissionPatch.Prefix)
+            )
+        );
+        IsInstalled = false;
+    }
+
+    /// <summary>Whether the guard is on the host's dispatcher, so the rules are enforced.</summary>
+    internal static bool IsInstalled { get; set; }
+
+    private static CommandLockdown lockdown;
+    private static bool lockdownFailed;
+
+    internal static void ResetLockdown()
+    {
+        lockdown?.Release();
+        lockdown = null;
+        lockdownFailed = false;
+    }
+
+    /// <summary>
+    /// Without the guard, keeps every command to Admins for as long as the rules are switched on.
+    /// Runs every frame, because the switch can change and other plugins can add commands at any time.
+    /// Returns false when players could run commands without the rules.
+    /// </summary>
+    internal static bool UpdateLockdown(Shared.Logging.IPluginLogger log)
+    {
+        if (IsInstalled)
+            return true;
+
+        try
+        {
+            if (IsEnabled)
+                (lockdown ??= CommandLockdown.OfHost()).Apply();
+            else
+                lockdown?.Release();
+            lockdownFailed = false;
+            return true;
+        }
+        catch (Exception e)
+        {
+            if (!lockdownFailed)
+                log?.Error(
+                    e,
+                    "Commands could not be limited to Admins; other plugins' commands run without permission rules"
+                );
+            lockdownFailed = true;
             return false;
         }
     }
@@ -139,16 +228,48 @@ public static class CommandPermissions
     /// that a rule allows is allowed here, whatever the caller's rank: the host
     /// still checks the rank, which <see cref="Decide"/> deals with.
     /// </summary>
-    public static bool IsAllowed(in CommandCaller caller, string commandLine) =>
-        Evaluate(caller, commandLine, out _) != RuleOutcome.Deny;
+    public static bool IsAllowed(
+        in CommandCaller caller,
+        string commandLine,
+        CommandDispatcher dispatcher = null
+    ) => Evaluate(caller, commandLine, out _, dispatcher) != RuleOutcome.Deny;
 
     /// <summary>
     /// What the rules say about <paramref name="commandLine"/> for the caller: nothing, allow
     /// or deny. Console callers, Owners, a disabled master switch, unparseable lines and the
     /// permissions commands themselves (for Admins) always report no rule.
+    /// <para>
+    /// The rules judge the command that an alias of <paramref name="dispatcher"/> stands for. A rule that
+    /// denies the alias by its own name counts as well.
+    /// </para>
     /// </summary>
-    internal static RuleOutcome Evaluate(in CommandCaller caller, string commandLine, out string[] path)
+    internal static RuleOutcome Evaluate(
+        in CommandCaller caller,
+        string commandLine,
+        out string[] path,
+        CommandDispatcher dispatcher = null
+    )
     {
+        string expanded = CommandAliases.Expand(dispatcher, commandLine);
+        RuleOutcome outcome = EvaluateLine(caller, expanded, out path, out _);
+        if (
+            !ReferenceEquals(expanded, commandLine)
+            && EvaluateLine(caller, commandLine, out _, out int specificity) == RuleOutcome.Deny
+            && specificity > 0
+        )
+            return RuleOutcome.Deny;
+
+        return outcome;
+    }
+
+    private static RuleOutcome EvaluateLine(
+        in CommandCaller caller,
+        string commandLine,
+        out string[] path,
+        out int specificity
+    )
+    {
+        specificity = -1;
         path = Array.Empty<string>();
         if (!IsEnabled || caller.IsConsole || caller.PromoteLevel == MyPromoteLevel.Owner)
             return RuleOutcome.NoRule;
@@ -171,7 +292,7 @@ public static class CommandPermissions
         )
             return RuleOutcome.NoRule;
 
-        PluginConfig config = ConfigProvider();
+        PluginConfig config = CurrentConfig();
         if (config == null)
             return RuleOutcome.NoRule;
 
@@ -198,6 +319,7 @@ public static class CommandPermissions
             best = Better(best, rule, path);
         }
 
+        specificity = best.Rank;
         if (best.Rank < 0)
             return RuleOutcome.NoRule;
 
@@ -214,18 +336,25 @@ public static class CommandPermissions
     /// <see cref="MaxLentLevel"/>; a command above that is left to the host, which refuses it.
     /// </para>
     /// </summary>
-    internal static GuardAction Decide(in CommandCaller caller, string commandLine, CommandLevelTable levels)
+    internal static GuardAction Decide(
+        in CommandCaller caller,
+        string commandLine,
+        CommandLevelTable levels,
+        CommandDispatcher dispatcher = null
+    )
     {
-        RuleOutcome outcome = Evaluate(caller, commandLine, out string[] path);
+        RuleOutcome outcome = Evaluate(caller, commandLine, out string[] path, dispatcher);
         if (outcome == RuleOutcome.Deny)
             return GuardAction.Refuse;
 
         if (outcome != RuleOutcome.Allow || levels == null)
             return GuardAction.Run;
 
-        // Only the Essentials root has a table. A line for another root, or one that reached
-        // Essentials through a host alias, is left to the host.
-        if (!TryTokenize(commandLine, out List<string> tokens) || !IsRoot(tokens[0]))
+        // Only the Essentials root has a table. A line for another root is left to the host.
+        if (
+            !TryTokenize(CommandAliases.Expand(dispatcher, commandLine), out List<string> tokens)
+            || !IsRoot(tokens[0])
+        )
             return GuardAction.Run;
 
         if (!levels.TryResolve(path, out MyPromoteLevel required))
@@ -269,7 +398,7 @@ public static class CommandPermissions
     }
 
     // The host takes the full-width form as well, which Chinese and Japanese input methods type.
-    private static bool IsCommandPrefix(char c) => c == '!' || c == '\uFF01';
+    internal static bool IsCommandPrefix(char c) => c == '!' || c == '\uFF01';
 
     private static bool IsRoot(string word) => word.Equals(Root, StringComparison.OrdinalIgnoreCase);
 
@@ -417,16 +546,20 @@ public static class CommandPermissions
     }
 
     /// <summary>Describes the effective decision for one caller and command.</summary>
-    public static string Explain(in CommandCaller caller, string commandLine)
+    public static string Explain(
+        in CommandCaller caller,
+        string commandLine,
+        CommandDispatcher dispatcher = null
+    )
     {
-        if (!TryGetPath(commandLine, out string[] path))
+        if (!TryGetPath(CommandAliases.Expand(dispatcher, commandLine), out string[] path))
             return "That line is not a restrictable command.";
 
         string command = path.Length == 0 ? "(root)" : JoinWith(' ', path);
         if (!IsEnabled)
             return $"Permissions are off; '{command}' is allowed.";
 
-        GuardAction action = Decide(caller, commandLine, LevelProvider());
+        GuardAction action = Decide(caller, commandLine, LevelProvider(), dispatcher);
         switch (action.Kind)
         {
             case GuardKind.Refuse:
@@ -445,6 +578,9 @@ public static class CommandPermissions
     /// </summary>
     internal static void LogDenied(in CommandCaller caller, string commandLine, CommandLevelTable levels)
     {
+        if (GuardSelfCheck.Rules != null)
+            return;
+
         string command = DeniedCommandName(commandLine, levels);
         if (!Denials.ShouldLog(caller.SteamId, command, EssentialsPorts.UtcNow()))
             return;
@@ -685,7 +821,7 @@ internal sealed class CommandLevelTable
 /// denies it, and lets one that a rule allows run above the caller's rank. It is installed by
 /// <see cref="CommandPermissions.TryInstall"/> rather than by
 /// PatchAll, so a Magnetar change that moves this method cannot stop the plugin
-/// from loading; the rules then simply are not enforced and the failure is logged.
+/// from loading; <see cref="CommandLockdown"/> then keeps commands to Admins and the failure is logged.
 /// <para>
 /// The host checks a command's own rank after this prefix runs, and it keeps the command table
 /// to itself, so an allow rule cannot be made to pass that check from outside it. Instead, for an
@@ -702,8 +838,7 @@ internal static class CommandPermissionPatch
     [ThreadStatic]
     private static LentRun pending;
 
-    [EnsureCodeTarget(typeof(CommandDispatcher), nameof(CommandDispatcher.Handle))]
-    [EnsureCode("81a0dfca|27b457aa|e01cb1c9|02ea189c")]
+    // No EnsureCode here, because Magnetar changes this method often. GuardSelfCheck tries the guard out instead.
     public static bool Prefix(CommandDispatcher __instance, object[] __args, ref bool __result)
     {
         try
@@ -725,15 +860,22 @@ internal static class CommandPermissionPatch
             if (!CommandPermissions.IsEnabled)
                 return true;
 
-            CommandLevelTable levels = CommandPermissions.LevelProvider();
-            GuardAction action = CommandPermissions.Decide(caller, message, levels);
+            CommandLevelTable levels =
+                GuardSelfCheck.Rules == null
+                    ? CommandPermissions.LevelProvider()
+                    : CommandPermissions.DefaultLevels();
+            GuardAction action = CommandPermissions.Decide(caller, message, levels, __instance);
             if (action.Kind == GuardKind.Run)
                 return true;
 
             ICommandResponder responder = __args[2] as ICommandResponder;
             if (action.Kind == GuardKind.Refuse)
             {
-                CommandPermissions.LogDenied(caller, message, levels);
+                CommandPermissions.LogDenied(
+                    caller,
+                    CommandAliases.Expand(__instance, message),
+                    levels
+                );
                 responder?.Send(
                     CommandReply.Error("You do not have permission to use that command.")
                         .WithAuthor("Essentials"),
@@ -752,10 +894,73 @@ internal static class CommandPermissionPatch
         }
         catch (Exception e)
         {
-            Plugin.Instance?.Log.Warning(e, "Command permission check failed; allowing the command");
-            return true;
+            if (
+                !(__args?.Length >= 2 && __args[1] is CommandCaller caller)
+                || CommandLockdown.Passes(caller)
+            )
+            {
+                Plugin.Instance?.Log.Warning(
+                    e,
+                    "Command permission check failed; allowing the command"
+                );
+                return true;
+            }
+
+            Plugin.Instance?.Log.Warning(
+                e,
+                "Command permission check failed; refusing the command"
+            );
+            __result =
+                __args[0] is string { Length: > 0 } line
+                && CommandPermissions.IsCommandPrefix(line[0]);
+            return !__result;
         }
     }
+
+    /// <summary>
+    /// Harmony 3.0.0-rc.11 throws a NullReferenceException when it copies code that reads a volatile array
+    /// field, as the host's dispatcher does with its aliases. Those reads go through
+    /// <see cref="ReadField"/> instead, which Harmony 2 accepts as well.
+    /// </summary>
+    internal static IEnumerable<CodeInstruction> ReadVolatileFieldsByReflection(
+        IEnumerable<CodeInstruction> code
+    )
+    {
+        List<CodeInstruction> result = new List<CodeInstruction>();
+        foreach (CodeInstruction instruction in code)
+        {
+            if (
+                instruction.opcode != OpCodes.Ldfld
+                || !(instruction.operand is FieldInfo field)
+                || field.DeclaringType != typeof(CommandDispatcher)
+                || !field.FieldType.IsArray
+                || !field.GetRequiredCustomModifiers().Contains(typeof(IsVolatile))
+            )
+            {
+                result.Add(instruction);
+                continue;
+            }
+
+            CodeInstruction name = new CodeInstruction(OpCodes.Ldstr, field.Name)
+                .MoveLabelsFrom(instruction)
+                .MoveBlocksFrom(instruction);
+            if (result.Count > 0 && result[result.Count - 1].opcode == OpCodes.Volatile)
+            {
+                CodeInstruction prefix = result[result.Count - 1];
+                name.MoveLabelsFrom(prefix).MoveBlocksFrom(prefix);
+                result.RemoveAt(result.Count - 1);
+            }
+
+            result.Add(name);
+            result.Add(CodeInstruction.Call(typeof(CommandPermissionPatch), nameof(ReadField)));
+            result.Add(new CodeInstruction(OpCodes.Castclass, field.FieldType));
+        }
+
+        return result;
+    }
+
+    internal static object ReadField(CommandDispatcher dispatcher, string name) =>
+        AccessTools.Field(typeof(CommandDispatcher), name).GetValue(dispatcher);
 
     private static bool RunLent(
         CommandDispatcher dispatcher,
@@ -775,13 +980,14 @@ internal static class CommandPermissionPatch
         pending = new LentRun(lentCaller, message);
         try
         {
-            Plugin.Instance?.Log.Info(
-                "{0} ({1}) runs '{2}' above their rank because a permission rule allows it; lent rank {3} for this command only",
-                caller.Name,
-                caller.SteamId,
-                message,
-                level
-            );
+            if (GuardSelfCheck.Rules == null)
+                Plugin.Instance?.Log.Info(
+                    "{0} ({1}) runs '{2}' above their rank because a permission rule allows it; lent rank {3} for this command only",
+                    caller.Name,
+                    caller.SteamId,
+                    message,
+                    level
+                );
             return dispatcher.Handle(message, lentCaller, responder);
         }
         catch (Exception e)
@@ -849,7 +1055,14 @@ public sealed class PermissionsCommands : CommandModule
             return refusal;
 
         config.EnableCommandPermissions = true;
-        return "Command permissions are now on.";
+        if (CommandPermissions.IsInstalled)
+            return "Command permissions are now on.";
+        if (CommandPermissions.UpdateLockdown(EssentialsPorts.Log()))
+            return "Command permissions are now on, but the rules cannot be enforced on this server. Only Admins and Owners can use commands. See the server log.";
+
+        // Left on, the next start would register no Essentials commands, not even the one that turns this off.
+        config.EnableCommandPermissions = false;
+        return "Command permissions are off, because they cannot be enforced on this server. See the server log.";
     }
 
     [Command("admin permissions off", "Disable command permission enforcement.")]
@@ -900,7 +1113,11 @@ public sealed class PermissionsCommands : CommandModule
             EssentialsPorts.Admin.GetPromoteLevel(player.SteamId)
         );
 
-        return CommandPermissions.Explain(caller, "!" + command.TrimStart('!'));
+        return CommandPermissions.Explain(
+            caller,
+            "!" + command.TrimStart('!'),
+            CommandAliases.HostDispatcher()
+        );
     }
 
     private static void AddRules(

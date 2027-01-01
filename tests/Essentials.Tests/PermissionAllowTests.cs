@@ -51,8 +51,7 @@ public sealed class PermissionAllowTests : IDisposable
 
     public void Dispose()
     {
-        foreach (MethodBase patched in harmony.GetPatchedMethods().ToList())
-            harmony.Unpatch(patched, HarmonyPatchType.All, harmony.Id);
+        CommandPermissions.Uninstall(harmony);
 
         ServerPlugin.Ports.EssentialsPorts.Reset();
         CommandPermissions.ConfigProvider = CommandPermissions.PortsConfig;
@@ -390,6 +389,111 @@ public sealed class PermissionAllowTests : IDisposable
 
         Assert.Equal(new[] { NoPermission }, responder.Lines.ToArray());
         Assert.Equal(0, LentModule.Runs);
+    }
+
+    // ----- chat aliases -----------------------------------------------------------------
+
+    [Theory]
+    [InlineData("!quick")]
+    [InlineData("\uFF01QUICK")]
+    [InlineData("!\"quick\" \"a b\"")]
+    public void A_rule_that_denies_a_command_denies_its_alias(string line)
+    {
+        dispatcher.SetAliases([new("!quick", "!ess open")]);
+        dispatcher.Handle("!quick", None("Tester"), responder);
+        Assert.Equal(new[] { "open" }, responder.Lines.ToArray());
+        config.PlayerPermissions = [Deny("Tester", "open")];
+
+        Assert.True(dispatcher.Handle(line, None("Tester"), responder));
+
+        Assert.Equal(new[] { "open", NoPermission }, responder.Lines.ToArray());
+    }
+
+    [Fact]
+    public void An_allow_rule_lends_the_rank_through_an_alias_and_for_that_command_only()
+    {
+        config.PlayerPermissions = [Allow("Tester", "admin probe")];
+        dispatcher.SetAliases([new("!quick", "!ess admin probe"), new("!other", "!ess admin other")]);
+
+        dispatcher.Handle("!quick", None("Tester"), responder);
+        dispatcher.Handle("!other", None("Tester"), responder);
+
+        Assert.Equal(
+            new[] { "probe as Admin Tester 1 1", NoPermission },
+            responder.Lines.ToArray()
+        );
+        Assert.Equal(0, LentModule.OtherRuns);
+    }
+
+    [Fact]
+    public void An_alias_in_the_place_of_an_allowed_command_gets_no_rank()
+    {
+        config.PlayerPermissions = [Allow("Tester", "admin probe")];
+        dispatcher.SetAliases([new("!ess admin probe", "!ess admin other")]);
+
+        dispatcher.Handle("!ess admin probe", None("Tester"), responder);
+
+        Assert.Equal(new[] { NoPermission }, responder.Lines.ToArray());
+        Assert.Equal(0, LentModule.OtherRuns);
+    }
+
+    /// <summary>The words of the alias and those typed after it make up the command together.</summary>
+    [Fact]
+    public void The_words_after_an_alias_count()
+    {
+        config.PlayerPermissions = [Allow("Tester", "admin"), Deny("Tester", "admin probe")];
+        dispatcher.SetAliases([new("!a", "!ess admin")]);
+
+        dispatcher.Handle("!a probe", None("Tester"), responder);
+        dispatcher.Handle("!a other", None("Tester"), responder);
+
+        Assert.Equal(new[] { NoPermission, "other" }, responder.Lines.ToArray());
+    }
+
+    /// <summary>Servers have such rules, because the alias needed one of its own before.</summary>
+    [Fact]
+    public void A_rule_can_still_deny_the_alias_by_its_name()
+    {
+        config.PlayerPermissions = [Deny("Tester", "quick")];
+        dispatcher.SetAliases([new("!quick", "!ess open")]);
+
+        dispatcher.Handle("!quick", None("Tester"), responder);
+        dispatcher.Handle("!ess open", None("Tester"), responder);
+
+        Assert.Equal(new[] { NoPermission, "open" }, responder.Lines.ToArray());
+    }
+
+    [Fact]
+    public void An_allowed_command_runs_through_its_alias_when_everything_else_is_denied()
+    {
+        config.PlayerPermissions = [Deny("Tester", "*"), Allow("Tester", "open")];
+        dispatcher.SetAliases([new("!quick", "!ess open")]);
+
+        dispatcher.Handle("!quick", None("Tester"), responder);
+
+        Assert.Equal(new[] { "open" }, responder.Lines.ToArray());
+    }
+
+    /// <summary>The host replaces one alias per line.</summary>
+    [Fact]
+    public void An_alias_of_an_alias_does_not_reach_the_command()
+    {
+        config.PlayerPermissions = [Deny("Tester", "open")];
+        dispatcher.SetAliases([new("!quick", "!ess open"), new("!quicker", "!quick")]);
+
+        dispatcher.Handle("!quicker", None("Tester"), responder);
+
+        Assert.DoesNotContain("open", responder.Lines);
+    }
+
+    [Fact]
+    public void The_permission_check_explains_the_command_behind_an_alias()
+    {
+        config.PlayerPermissions = [Deny("Tester", "open")];
+        dispatcher.SetAliases([new("!quick", "!ess open")]);
+
+        Assert.False(CommandPermissions.IsAllowed(None("Tester"), "!quick", dispatcher));
+        Assert.Equal("'open' is denied for Tester.", CommandPermissions.Explain(None("Tester"), "!quick", dispatcher));
     }
 
     [Fact]

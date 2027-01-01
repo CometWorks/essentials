@@ -93,7 +93,16 @@ public sealed partial class Plugin : IPlugin, ICommonPlugin
         var gameVersion = MyFinalBuildConstants.APP_VERSION_STRING.ToString();
         Common.SetPlugin(this, gameVersion, PluginPaths.DataDir);
 
-        ServerCommands.Register(Assembly.GetExecutingAssembly());
+        // Before the commands exist: without the guard, and with no way to keep them to Admins, players must not get them.
+        harmony = new Harmony(Name);
+        CommandPermissions.TryInstall(harmony, Log);
+        if (CommandPermissions.UpdateLockdown(Log))
+            ServerCommands.Register(Assembly.GetExecutingAssembly());
+        else
+            Log.Error(
+                "Essentials commands are not available, because their permission rules cannot be enforced"
+            );
+        CommandPermissions.UpdateLockdown(Log);
 
         AutoCommands?.Dispose();
         AutoCommands = new AutoCommandExecutor(config.Data, Log);
@@ -104,14 +113,11 @@ public sealed partial class Plugin : IPlugin, ICommonPlugin
         MySession.OnUnloading += OnSessionUnloading;
         Sandbox.Game.World.MySession.OnUnloading += RegionRuntime.Reset;
 
-        harmony = new Harmony(Name);
         if (!PatchHelpers.HarmonyPatchAll(Log, harmony))
         {
             failed = true;
             return;
         }
-
-        CommandPermissions.TryInstall(harmony, Log);
 
         Log.Debug("Successfully loaded");
     }
@@ -149,8 +155,12 @@ public sealed partial class Plugin : IPlugin, ICommonPlugin
         if (harmony == null)
             return;
 
+        CommandPermissions.Uninstall(harmony);
         foreach (MethodBase patched in harmony.GetPatchedMethods().ToList())
-            harmony.Unpatch(patched, HarmonyPatchType.All, harmony.Id);
+        {
+            if (patched.DeclaringType != typeof(CommandDispatcher))
+                harmony.Unpatch(patched, HarmonyPatchType.All, harmony.Id);
+        }
     }
 
     private static void OnSessionLoaded()
@@ -161,6 +171,7 @@ public sealed partial class Plugin : IPlugin, ICommonPlugin
             MotdFeature.Clear();
             BackpacksFeature.Hook();
             SuitRefillFeature.Clear();
+            ReplicationRefresh.Clear();
 
             sessionMultiplayer = MyMultiplayer.Static;
             if (sessionMultiplayer != null)
@@ -193,6 +204,7 @@ public sealed partial class Plugin : IPlugin, ICommonPlugin
             BackpacksFeature.Unhook();
             BackpacksFeature.Clear();
             SuitRefillFeature.Clear();
+            ReplicationRefresh.Clear();
             MotdFeature.Clear();
         }
         catch (Exception e)
@@ -222,6 +234,8 @@ public sealed partial class Plugin : IPlugin, ICommonPlugin
 
     public void Update()
     {
+        CommandPermissions.UpdateLockdown(Log);
+
         if (failed)
             return;
 
@@ -242,6 +256,7 @@ public sealed partial class Plugin : IPlugin, ICommonPlugin
             featureGuard.Run("Auto commands", static executor => executor?.Update(), AutoCommands);
         featureGuard.Run("Cleanup notifications", static look => look?.Update(), cleanupLookNotifications);
         featureGuard.Run("Region indicators", RegionIndicators.Update, Tick);
+        featureGuard.Run("Replication refresh", ReplicationRefresh.Update, Tick);
         featureGuard.Run("Ship fixer cluster", ShipFixerCluster.Update, Tick);
         featureGuard.Run("Cluster commands", ClusterCommands.Update, Tick);
     }

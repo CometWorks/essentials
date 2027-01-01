@@ -19,14 +19,45 @@ public sealed class PermissionsCommandsTests : IDisposable
 
     private readonly CommandHarness harness = new CommandHarness(typeof(PermissionsCommands));
 
+    private readonly bool wasInstalled = CommandPermissions.IsInstalled;
+
     public PermissionsCommandsTests()
     {
+        CommandPermissions.IsInstalled = true;
         harness
             .Players.AddOnline(Callers.BobSteamId, Callers.BobIdentityId, "Bob")
             .AddOnline(Callers.TesterSteamId, Callers.TesterIdentityId, "Tester");
     }
 
-    public void Dispose() => harness.Dispose();
+    public void Dispose()
+    {
+        CommandPermissions.IsInstalled = wasInstalled;
+        harness.Dispose();
+    }
+
+    [Fact]
+    public void Switching_on_stays_off_when_nothing_can_enforce_the_rules()
+    {
+        CommandPermissions.IsInstalled = false;
+        harness.Config = new PluginConfig { EnableCommandPermissions = false };
+        ICommandRegistrar previousHost = ServerCommands.Registrar;
+        ServerCommands.Registrar = null; // No command table to keep to Admins either.
+        try
+        {
+            CommandHarness.RecordedReply on = Assert.Single(
+                harness.Run(Callers.Admin, "!ess admin permissions on")
+            );
+
+            Assert.Contains("are off", on.Text, StringComparison.Ordinal);
+            Assert.Contains("cannot be enforced", on.Text, StringComparison.Ordinal);
+            Assert.False(harness.Config.EnableCommandPermissions);
+        }
+        finally
+        {
+            CommandPermissions.ResetLockdown();
+            ServerCommands.Registrar = previousHost;
+        }
+    }
 
     [Fact]
     public void Overview_reports_the_state_and_the_rule_counts()

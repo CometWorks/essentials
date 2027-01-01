@@ -1,6 +1,8 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <!-- Magnetar decides which Harmony runs. The tests pass with 2.4.2 as well: -p:HarmonyVersion=2.4.2 -->
+    <HarmonyVersion Condition="'$(HarmonyVersion)' == ''">3.0.0-rc.11</HarmonyVersion>
     <OutputType>Library</OutputType>
     <RootNamespace>ServerPlugin</RootNamespace>
     <AssemblyName>Essentials</AssemblyName>
@@ -313,7 +315,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Lib.Harmony" Version="3.0.0-rc.11" />
+    <PackageReference Include="Lib.Harmony" Version="$(HarmonyVersion)" />
     <PackageReference Include="Mono.Cecil" Version="0.11.6" />
     <!-- Uncomment to enable publicizer support
     <PackageReference Include="Krafs.Publicizer" Version="2.3.0">
