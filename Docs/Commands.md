@@ -31,7 +31,7 @@ Commands without an explicit level require **Admin**.
 | `!ess econ check` | None | Check a player's balance. |
 | `!ess econ pay` | None | Pay another online player from your account. |
 | `!ess econ top` | None | Return player balances sorted highest to lowest. |
-| `!ess entities refresh` | None | Resync all entities for the caller. |
+| `!ess entities refresh` | None | Send all entities to the caller again, in portions. |
 | `!ess ez delete` | None | Delete GPS signals whose names contain the input. |
 | `!ess ez hide` | None | Hide GPS signals whose names contain the input. |
 | `!ess ez show` | None | Show GPS signals whose names contain the input. |

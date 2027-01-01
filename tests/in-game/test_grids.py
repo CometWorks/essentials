@@ -183,7 +183,7 @@ def test_grids_ejectall(game, seated_b):
 
 def test_entities_refresh(game):
     reply = game.b.ess("entities refresh")
-    assert re.fullmatch(r"Forced replication of \d+ entities\.", reply), reply
+    assert re.fullmatch(r"Refreshing \d+ entities, .*", reply), reply
     assert re.fullmatch(
         r"Cooldown active\. You can use this command again in \d+ seconds\.",
         game.b.ess("entities refresh"),

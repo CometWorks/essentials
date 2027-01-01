@@ -1,13 +1,10 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using PluginSdk.Commands;
 using Sandbox;
-using Sandbox.Engine.Multiplayer;
 using Sandbox.Game;
 using Sandbox.Game.Entities;
 using Sandbox.Game.World;
@@ -17,7 +14,6 @@ using VRage.Game;
 using VRage.Game.ModAPI;
 using VRage.Game.ModAPI.Interfaces;
 using VRage.ModAPI;
-using VRage.Network;
 using VRage.ObjectBuilders.Private;
 using VRageMath;
 using ServerPlugin.Features.Support;
@@ -30,29 +26,8 @@ public sealed class EntityGridMaintenanceCommands : EssentialsCommandModule
 {
     private static readonly Dictionary<ulong, DateTime> EntityRefreshCooldowns =
         new Dictionary<ulong, DateTime>();
-    private static readonly FieldInfo ReplicationClientStatesField =
-        typeof(MyReplicationServer).GetField(
-            "m_clientStates",
-            BindingFlags.NonPublic | BindingFlags.Instance
-        );
-    private static readonly MethodInfo ReplicationRemoveForClientMethod =
-        typeof(MyReplicationServer)
-            .GetMethods(BindingFlags.NonPublic | BindingFlags.Instance)
-            .FirstOrDefault(method =>
-                method.Name == "RemoveForClient" && method.GetParameters().Length == 3
-            );
-    private static readonly MethodInfo ReplicationForceReplicableMethod =
-        typeof(MyReplicationServer)
-            .GetMethods(BindingFlags.NonPublic | BindingFlags.Instance)
-            .FirstOrDefault(method =>
-            {
-                ParameterInfo[] parameters = method.GetParameters();
-                return method.Name == "ForceReplicable"
-                    && parameters.Length == 2
-                    && parameters[1].ParameterType == typeof(Endpoint);
-            });
 
-    [Command("entities refresh", "Resync all entities for the caller.")]
+    [Command("entities refresh", "Send all entities to the caller again, in portions.")]
     [Permission(MyPromoteLevel.None)]
     public string EntitiesRefresh()
     {
@@ -67,56 +42,18 @@ public sealed class EntityGridMaintenanceCommands : EssentialsCommandModule
                 return Inv($"Cooldown active. You can use this command again in {60 - elapsed.TotalSeconds:N0} seconds.");
         }
 
-        MyReplicationServer replicationServer =
-            MyMultiplayer.ReplicationLayer as MyReplicationServer;
-        if (
-            replicationServer == null
-            || ReplicationClientStatesField == null
-            || ReplicationRemoveForClientMethod == null
-            || ReplicationForceReplicableMethod == null
-        )
-            return "Replication refresh is not available.";
+        if (ReplicationRefresh.IsRunning(Context.Caller.SteamId))
+            return "Your refresh is still running.";
 
-        Endpoint endpoint = new Endpoint(Context.Caller.SteamId, 0);
-        object clientStates = ReplicationClientStatesField.GetValue(replicationServer);
-        MethodInfo tryGetValue = clientStates?.GetType().GetMethod("TryGetValue");
-        if (tryGetValue == null)
-            return "Replication client state is not available.";
-
-        object[] args = { endpoint, null };
-        if (!(bool)tryGetValue.Invoke(clientStates, args) || args[1] == null)
-            return "Could not find your replication client state.";
-
-        object client = args[1];
-        FieldInfo replicablesField = client
-            .GetType()
-            .GetField("Replicables", BindingFlags.Public | BindingFlags.Instance);
-        if (replicablesField?.GetValue(client) is not IEnumerable replicables)
-            return "Could not enumerate client replicables.";
-
-        List<IMyReplicable> list = new List<IMyReplicable>();
-        foreach (object pair in replicables)
-        {
-            object key = pair.GetType().GetProperty("Key")?.GetValue(pair);
-            if (key is IMyReplicable replicable)
-                list.Add(replicable);
-        }
-
-        foreach (IMyReplicable replicable in list)
-        {
-            ReplicationRemoveForClientMethod.Invoke(
-                replicationServer,
-                new object[] { replicable, client, true }
-            );
-            ReplicationForceReplicableMethod.Invoke(
-                replicationServer,
-                new object[] { replicable, endpoint }
-            );
-        }
+        int? count = ReplicationRefresh.Start(Context, out string refusal);
+        if (count == null)
+            return refusal;
 
         // Only a refresh that ran starts the cooldown, so a failed one can be tried again at once
         EntityRefreshCooldowns[Context.Caller.SteamId] = DateTime.UtcNow;
-        return Inv($"Forced replication of {list.Count:#,##0} entities.");
+        return Inv(
+            $"Refreshing {count:#,##0} entities, the nearest first. Grids disappear and come back."
+        );
     }
 
     [Command("admin entities kill", "Kill a player or character entity.")]
