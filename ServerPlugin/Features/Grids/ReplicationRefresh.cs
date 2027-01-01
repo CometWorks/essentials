@@ -197,11 +197,16 @@ internal static class ReplicationRefresh
     private static bool IsOnTheWay(MyReplicableClientData data) =>
         data.IsPending || data.IsStreaming;
 
+    /// <summary>
+    /// The player's replication client, or null. A client that isn't ready is gone as well: a cluster has
+    /// then given its view to another node, and the object stays here for a moment with nothing in it.
+    /// </summary>
     private static object FindClient(MyReplicationServer server, ulong steamId)
     {
         object clients = ClientStatesField?.GetValue(server);
         object[] arguments = { new Endpoint(steamId, 0), null };
         clients?.GetType().GetMethod("TryGetValue")?.Invoke(clients, arguments);
-        return arguments[1];
+        object client = arguments[1];
+        return client?.GetType().GetField("IsReady")?.GetValue(client) is false ? null : client;
     }
 }

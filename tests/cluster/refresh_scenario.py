@@ -8,7 +8,8 @@ of its own: the delay is put on the loopback device, on the packets between the 
 A World Authority, two nodes and one headless client. The player stands next to a base of about 27,000
 blocks, 3,600 of them functional, one of its four parts simulated by the other node, with 40 small ships
 around. For each profile the player refreshes and must stay connected, and must have every grid with all
-its blocks afterwards. The last line starts with REFRESH and has the numbers as JSON.
+its blocks afterwards. With --handovers N the player is then moved to the other node N times in the middle
+of a refresh (profile AU). The old node must stop it there and not report it as done. The last line starts with REFRESH and has the numbers as JSON.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ REPO = Path(__file__).resolve().parents[2]
 ARGS = argparse.ArgumentParser(description=__doc__)
 ARGS.add_argument("cluster", type=Path)
 ARGS.add_argument("--profiles", default="LAN,US,AU")
+ARGS.add_argument("--handovers", type=int, default=0, help="during a refresh")
 ARGS.add_argument("--watch", type=int, default=120, help="seconds after the command")
 OPTIONS = ARGS.parse_args()
 CLUSTER = OPTIONS.cluster.resolve()
@@ -42,7 +44,7 @@ sys.path[:0] = [
 import bench as bench_module
 from cluster import ClusterError, wait_until
 from local_plugins import Node, build
-from scenarios_core import CLIENT_ID, _client_node
+from scenarios_core import CLIENT_ID, _character_rows, _client_node, _put_client_on
 
 _TEST_ROOT = bench_module.HOST.test_root
 ROOT = _TEST_ROOT.with_name(_TEST_ROOT.name + "-refresh")
@@ -214,7 +216,7 @@ def run(bench) -> None:
         return (cluster.config.root / "gateway.log").read_text(errors="replace")
 
     results = {}
-    for profile in OPTIONS.profiles.split(","):
+    for profile in filter(None, OPTIONS.profiles.split(",")):
         shape(port, profile)
         time.sleep(10)
         wait_until(quiet, 60, "the Gateway holds nothing for the client")
@@ -278,6 +280,76 @@ def run(bench) -> None:
         time.sleep(max(0.0, COOLDOWN_S - (time.monotonic() - watch.began)))
         if not _client_node(bench):
             break
+
+    def refresh_ends(node: str) -> list[str]:
+        """How the refreshes on the node ended: "sent N entities, done" or "..., the player left"""
+        return [
+            end
+            for log in sorted(
+                (bench.run_root / f"{node}-data").glob("SpaceEngineersDedicated*.log")
+            )
+            for end in re.findall(
+                rf"Refresh for {CLIENT_ID}: (sent .*)", log.read_text(errors="replace")
+            )
+        ]
+
+    def carrier() -> int:
+        return _character_rows(bench).get(CLIENT_ID, {}).get("Carrier") or 0
+
+    if OPTIONS.handovers and not carrier():
+        # The player has to stand on something that can change nodes, without a teleport
+        row = _character_rows(bench)[CLIENT_ID]
+        cluster.node(
+            row["Node"],
+            f"/trash-test-spawn?x={here[0] + 2}&y={here[1]}&z={here[2]}&static=true"
+            f"&owner={row.get('Identity') or 0}",
+            "POST",
+        )
+        wait_until(carrier, 120, "the player aboard a block")
+    for number in range(1, OPTIONS.handovers + 1):
+        name = f"handover {number}"
+        shape(port, "AU")
+        time.sleep(10)
+        wait_until(quiet, 120, "the Gateway holds nothing for the client")
+        source = _client_node(bench)
+        target = NODES[1 - NODES.index(source)]
+        ended, size = len(refresh_ends(source)), len(gateway_log())
+        before = {
+            (m.get("Sender"), m.get("Text"), m.get("Sequence"))
+            for m in api.get_chat_messages().get("messages") or []
+        }
+        began = time.monotonic()
+        api.send_chat("!ess entities refresh")
+        time.sleep(1)
+        _put_client_on(bench, CLIENT_ID, target)
+        time.sleep(20)
+        said, ends = replies(before), refresh_ends(source)[ended:]
+        shape(port, "LAN")
+        try:
+            wait_until(whole, 240, "the base on the client")
+            complete = True
+        except ClusterError:
+            complete = False
+        lost = re.findall(
+            rf".*(?:Force reconnect client {CLIENT_ID}: .*|Client {CLIENT_ID} disconnected: .*)",
+            gateway_log()[size:],
+        )
+        results[name] = {"ends": ends, "replies": said, "disconnects": lost}
+        print(f"  {name} {json.dumps(results[name])}", flush=True)
+        bench.check(
+            f"{name}: the old node stops the refresh",
+            len(ends) == 1 and "the player left" in ends[0],
+            str(ends),
+        )
+        bench.check(
+            f"{name}: the player isn't told that it is done",
+            any("Refreshing" in t for t in said)
+            and not any("Refreshed" in t for t in said),
+            str(said),
+        )
+        bench.check(f"{name}: the player stays connected", not lost, str(lost))
+        bench.check(f"{name}: the player has the whole base afterwards", complete)
+        time.sleep(max(0.0, COOLDOWN_S - (time.monotonic() - began)))
     bench.record("refresh", results)
     print("REFRESH " + json.dumps(results), flush=True)
 
