@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using System.Text;
 using HarmonyLib;
 using PluginSdk.Commands;
@@ -120,15 +122,89 @@ public static class CommandPermissions
                     "CommandDispatcher.Handle no longer has the shape (string, in CommandCaller, ICommandResponder) returning bool."
                 );
 
-            harmony.Patch(target, prefix: new HarmonyMethod(prefix));
+            harmony.Patch(
+                target,
+                prefix: new HarmonyMethod(prefix),
+                transpiler: new HarmonyMethod(
+                    AccessTools.Method(
+                        typeof(CommandPermissionPatch),
+                        nameof(CommandPermissionPatch.ReadVolatileFieldsByReflection)
+                    )
+                )
+            );
+            IsInstalled = true;
             return true;
         }
         catch (Exception e)
         {
+            IsInstalled = false;
             log?.Error(
                 e,
-                "Command permission guard could not be installed; permission rules are NOT enforced"
+                "Command permission guard could not be installed; permission rules are NOT enforced. While they are switched on, only Admins and Owners can use commands"
             );
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Takes the guard off the host's dispatcher. The transpiler stays, because it changes nothing the
+    /// dispatcher does and Harmony 3.0.0-rc.11 cannot restore the method without it.
+    /// </summary>
+    internal static void Uninstall(Harmony harmony)
+    {
+        if (!IsInstalled)
+            return;
+
+        harmony.Unpatch(
+            AccessTools.Method(typeof(CommandDispatcher), nameof(CommandDispatcher.Handle)),
+            AccessTools.Method(
+                typeof(CommandPermissionPatch),
+                nameof(CommandPermissionPatch.Prefix)
+            )
+        );
+        IsInstalled = false;
+    }
+
+    /// <summary>Whether the guard is on the host's dispatcher, so the rules are enforced.</summary>
+    internal static bool IsInstalled { get; set; }
+
+    private static CommandLockdown lockdown;
+    private static bool lockdownFailed;
+
+    internal static void ResetLockdown()
+    {
+        lockdown?.Release();
+        lockdown = null;
+        lockdownFailed = false;
+    }
+
+    /// <summary>
+    /// Without the guard, keeps every command to Admins for as long as the rules are switched on.
+    /// Runs every frame, because the switch can change and other plugins can add commands at any time.
+    /// Returns false when players could run commands without the rules.
+    /// </summary>
+    internal static bool UpdateLockdown(Shared.Logging.IPluginLogger log)
+    {
+        if (IsInstalled)
+            return true;
+
+        try
+        {
+            if (IsEnabled)
+                (lockdown ??= CommandLockdown.OfHost()).Apply();
+            else
+                lockdown?.Release();
+            lockdownFailed = false;
+            return true;
+        }
+        catch (Exception e)
+        {
+            if (!lockdownFailed)
+                log?.Error(
+                    e,
+                    "Commands could not be limited to Admins; other plugins' commands run without permission rules"
+                );
+            lockdownFailed = true;
             return false;
         }
     }
@@ -269,7 +345,7 @@ public static class CommandPermissions
     }
 
     // The host takes the full-width form as well, which Chinese and Japanese input methods type.
-    private static bool IsCommandPrefix(char c) => c == '!' || c == '\uFF01';
+    internal static bool IsCommandPrefix(char c) => c == '!' || c == '\uFF01';
 
     private static bool IsRoot(string word) => word.Equals(Root, StringComparison.OrdinalIgnoreCase);
 
@@ -685,7 +761,7 @@ internal sealed class CommandLevelTable
 /// denies it, and lets one that a rule allows run above the caller's rank. It is installed by
 /// <see cref="CommandPermissions.TryInstall"/> rather than by
 /// PatchAll, so a Magnetar change that moves this method cannot stop the plugin
-/// from loading; the rules then simply are not enforced and the failure is logged.
+/// from loading; <see cref="CommandLockdown"/> then keeps commands to Admins and the failure is logged.
 /// <para>
 /// The host checks a command's own rank after this prefix runs, and it keeps the command table
 /// to itself, so an allow rule cannot be made to pass that check from outside it. Instead, for an
@@ -752,10 +828,73 @@ internal static class CommandPermissionPatch
         }
         catch (Exception e)
         {
-            Plugin.Instance?.Log.Warning(e, "Command permission check failed; allowing the command");
-            return true;
+            if (
+                !(__args?.Length >= 2 && __args[1] is CommandCaller caller)
+                || CommandLockdown.Passes(caller)
+            )
+            {
+                Plugin.Instance?.Log.Warning(
+                    e,
+                    "Command permission check failed; allowing the command"
+                );
+                return true;
+            }
+
+            Plugin.Instance?.Log.Warning(
+                e,
+                "Command permission check failed; refusing the command"
+            );
+            __result =
+                __args[0] is string { Length: > 0 } line
+                && CommandPermissions.IsCommandPrefix(line[0]);
+            return !__result;
         }
     }
+
+    /// <summary>
+    /// Harmony 3.0.0-rc.11 throws a NullReferenceException when it copies code that reads a volatile array
+    /// field, as the host's dispatcher does with its aliases. Those reads go through
+    /// <see cref="ReadField"/> instead, which Harmony 2 accepts as well.
+    /// </summary>
+    internal static IEnumerable<CodeInstruction> ReadVolatileFieldsByReflection(
+        IEnumerable<CodeInstruction> code
+    )
+    {
+        List<CodeInstruction> result = new List<CodeInstruction>();
+        foreach (CodeInstruction instruction in code)
+        {
+            if (
+                instruction.opcode != OpCodes.Ldfld
+                || !(instruction.operand is FieldInfo field)
+                || field.DeclaringType != typeof(CommandDispatcher)
+                || !field.FieldType.IsArray
+                || !field.GetRequiredCustomModifiers().Contains(typeof(IsVolatile))
+            )
+            {
+                result.Add(instruction);
+                continue;
+            }
+
+            CodeInstruction name = new CodeInstruction(OpCodes.Ldstr, field.Name)
+                .MoveLabelsFrom(instruction)
+                .MoveBlocksFrom(instruction);
+            if (result.Count > 0 && result[result.Count - 1].opcode == OpCodes.Volatile)
+            {
+                CodeInstruction prefix = result[result.Count - 1];
+                name.MoveLabelsFrom(prefix).MoveBlocksFrom(prefix);
+                result.RemoveAt(result.Count - 1);
+            }
+
+            result.Add(name);
+            result.Add(CodeInstruction.Call(typeof(CommandPermissionPatch), nameof(ReadField)));
+            result.Add(new CodeInstruction(OpCodes.Castclass, field.FieldType));
+        }
+
+        return result;
+    }
+
+    internal static object ReadField(CommandDispatcher dispatcher, string name) =>
+        AccessTools.Field(typeof(CommandDispatcher), name).GetValue(dispatcher);
 
     private static bool RunLent(
         CommandDispatcher dispatcher,
@@ -849,7 +988,14 @@ public sealed class PermissionsCommands : CommandModule
             return refusal;
 
         config.EnableCommandPermissions = true;
-        return "Command permissions are now on.";
+        if (CommandPermissions.IsInstalled)
+            return "Command permissions are now on.";
+        if (CommandPermissions.UpdateLockdown(EssentialsPorts.Log()))
+            return "Command permissions are now on, but the rules cannot be enforced on this server. Only Admins and Owners can use commands. See the server log.";
+
+        // Left on, the next start would register no Essentials commands, not even the one that turns this off.
+        config.EnableCommandPermissions = false;
+        return "Command permissions are off, because they cannot be enforced on this server. See the server log.";
     }
 
     [Command("admin permissions off", "Disable command permission enforcement.")]

@@ -51,8 +51,7 @@ public sealed class PermissionAllowTests : IDisposable
 
     public void Dispose()
     {
-        foreach (MethodBase patched in harmony.GetPatchedMethods().ToList())
-            harmony.Unpatch(patched, HarmonyPatchType.All, harmony.Id);
+        CommandPermissions.Uninstall(harmony);
 
         ServerPlugin.Ports.EssentialsPorts.Reset();
         CommandPermissions.ConfigProvider = CommandPermissions.PortsConfig;
