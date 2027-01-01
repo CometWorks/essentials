@@ -9,23 +9,6 @@ using static Shared.Tools.SharedText;
 
 namespace Shared.Tools;
 
-// Declares the game method a manually installed patch targets, when the patch has no
-// HarmonyPatch attribute for EnsureCode to read.
-[AttributeUsage(AttributeTargets.Method | AttributeTargets.Class)]
-public sealed class EnsureCodeTarget : Attribute
-{
-    public EnsureCodeTarget(Type targetType, string methodName, params Type[] argumentTypes)
-    {
-        TargetType = targetType;
-        MethodName = methodName;
-        ArgumentTypes = argumentTypes;
-    }
-
-    public Type TargetType { get; }
-    public string MethodName { get; }
-    public Type[] ArgumentTypes { get; }
-}
-
 // Attribute to mark prefix and suffix patch methods
 // For usage examples please search this repo:
 // https://github.com/viktor-ferenczi/performance-improvements
@@ -98,37 +81,6 @@ public class EnsureCode : Attribute
             throw new InvalidOperationException(
                 $"Method info has no DeclaringType: {patchMethod.Name}"
             );
-
-        // A manually installed patch may name its target explicitly instead of using
-        // HarmonyPatch attributes that PatchAll would act on.
-        var explicitTarget =
-            patchMethod.GetCustomAttributes<EnsureCodeTarget>().FirstOrDefault()
-            ?? patchType.GetCustomAttributes<EnsureCodeTarget>().FirstOrDefault();
-        if (explicitTarget != null)
-        {
-            MethodInfo target =
-                explicitTarget.ArgumentTypes.Length == 0
-                    ? AccessTools.Method(
-                        explicitTarget.TargetType,
-                        explicitTarget.MethodName
-                    )
-                    : AccessTools.Method(
-                        explicitTarget.TargetType,
-                        explicitTarget.MethodName,
-                        explicitTarget.ArgumentTypes
-                    );
-            if (target == null)
-                throw new InvalidOperationException(
-                    $"Could not resolve the EnsureCode target {explicitTarget.TargetType.Name}.{explicitTarget.MethodName}"
-                );
-            int targetHash = target.HashBody();
-            string actual = targetHash.ToString("x8", CultureInfo.InvariantCulture);
-            if (!IsAllowed(actual))
-                yield return new CodeChange(target, null, allowedHashes, actual);
-            else
-                LogOtherTranspilers(target, patchType);
-            yield break;
-        }
 
         // The Harmony target can be declared on the patch method (the older style) or on its
         // enclosing patch class (the style used throughout this repository). Support both.

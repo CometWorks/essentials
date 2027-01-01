@@ -85,15 +85,18 @@ public static class CommandPermissions
         return table;
     }
 
-    public static bool IsEnabled => ConfigProvider()?.EnableCommandPermissions == true;
+    public static bool IsEnabled => CurrentConfig()?.EnableCommandPermissions == true;
+
+    private static PluginConfig CurrentConfig() => GuardSelfCheck.Rules ?? ConfigProvider();
 
     /// <summary>
-    /// Installs the guard on the host's command dispatcher. Failure is logged as an error and
-    /// the plugin keeps running without rule enforcement, so a host update cannot
-    /// make Essentials unload.
+    /// Installs the guard on the host's command dispatcher and tries it out there. Failure is logged as
+    /// an error and the plugin keeps running without the guard, so a host update cannot make Essentials
+    /// unload; <see cref="UpdateLockdown"/> then takes over.
     /// </summary>
     public static bool TryInstall(Harmony harmony, Shared.Logging.IPluginLogger log)
     {
+        IsInstalled = false;
         try
         {
             MethodInfo target = AccessTools.Method(
@@ -133,10 +136,20 @@ public static class CommandPermissions
                 )
             );
             IsInstalled = true;
+            GuardSelfCheck.Run();
             return true;
         }
         catch (Exception e)
         {
+            try
+            {
+                Uninstall(harmony);
+            }
+            catch (Exception failure)
+            {
+                log?.Error(failure, "The command permission guard could not be taken off again");
+            }
+
             IsInstalled = false;
             log?.Error(
                 e,
@@ -247,7 +260,7 @@ public static class CommandPermissions
         )
             return RuleOutcome.NoRule;
 
-        PluginConfig config = ConfigProvider();
+        PluginConfig config = CurrentConfig();
         if (config == null)
             return RuleOutcome.NoRule;
 
@@ -521,6 +534,9 @@ public static class CommandPermissions
     /// </summary>
     internal static void LogDenied(in CommandCaller caller, string commandLine, CommandLevelTable levels)
     {
+        if (GuardSelfCheck.Rules != null)
+            return;
+
         string command = DeniedCommandName(commandLine, levels);
         if (!Denials.ShouldLog(caller.SteamId, command, EssentialsPorts.UtcNow()))
             return;
@@ -778,8 +794,7 @@ internal static class CommandPermissionPatch
     [ThreadStatic]
     private static LentRun pending;
 
-    [EnsureCodeTarget(typeof(CommandDispatcher), nameof(CommandDispatcher.Handle))]
-    [EnsureCode("81a0dfca|27b457aa|e01cb1c9|02ea189c")]
+    // No EnsureCode here, because Magnetar changes this method often. GuardSelfCheck tries the guard out instead.
     public static bool Prefix(CommandDispatcher __instance, object[] __args, ref bool __result)
     {
         try
@@ -801,7 +816,10 @@ internal static class CommandPermissionPatch
             if (!CommandPermissions.IsEnabled)
                 return true;
 
-            CommandLevelTable levels = CommandPermissions.LevelProvider();
+            CommandLevelTable levels =
+                GuardSelfCheck.Rules == null
+                    ? CommandPermissions.LevelProvider()
+                    : CommandPermissions.DefaultLevels();
             GuardAction action = CommandPermissions.Decide(caller, message, levels);
             if (action.Kind == GuardKind.Run)
                 return true;
@@ -914,13 +932,14 @@ internal static class CommandPermissionPatch
         pending = new LentRun(lentCaller, message);
         try
         {
-            Plugin.Instance?.Log.Info(
-                "{0} ({1}) runs '{2}' above their rank because a permission rule allows it; lent rank {3} for this command only",
-                caller.Name,
-                caller.SteamId,
-                message,
-                level
-            );
+            if (GuardSelfCheck.Rules == null)
+                Plugin.Instance?.Log.Info(
+                    "{0} ({1}) runs '{2}' above their rank because a permission rule allows it; lent rank {3} for this command only",
+                    caller.Name,
+                    caller.SteamId,
+                    message,
+                    level
+                );
             return dispatcher.Handle(message, lentCaller, responder);
         }
         catch (Exception e)
