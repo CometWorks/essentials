@@ -134,6 +134,9 @@ internal static class ShipFixerCluster
     private static readonly ShipFixerResult[] Rank =
     {
         ShipFixerResult.ShipFixed,
+        ShipFixerResult.ShipFixedMoved,
+        ShipFixerResult.ShipFixedStuck,
+        ShipFixerResult.ShipFixedLocked,
         ShipFixerResult.TooManyGrids,
         ShipFixerResult.OK,
         ShipFixerResult.GridMoving,

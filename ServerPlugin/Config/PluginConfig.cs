@@ -373,7 +373,7 @@ public class PluginConfig : PluginSdk.Config.PluginConfig, IPluginConfig
     }
 
     [BoolOption(
-        "Always respawn at the original position, even for moving ships. Can cause overlap.",
+        "Always respawn at the original position, even for moving or stuck ships. Can cause overlap.",
         Parent = "shipfixer-core"
     )]
     public bool ShipFixerAlwaysRespawnInPlace

@@ -145,6 +145,7 @@ def start_process(
             start_new_session=True,
         )
     pid_file.write_text(str(process.pid))
+    time.sleep(0.5)  # run-test.sh starts other programs; in between, its command line is empty
 
 
 def _group_alive(pgid: int) -> bool:

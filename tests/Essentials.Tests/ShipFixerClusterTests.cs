@@ -51,6 +51,17 @@ public class ShipFixerClusterTests
             ShipFixerCluster.Best(new[] { Found(7, ShipFixerResult.GridMoving), Found(7) })?.Result
         );
 
+    [Theory]
+    [InlineData(ShipFixerResult.ShipFixed)]
+    [InlineData(ShipFixerResult.ShipFixedMoved)]
+    [InlineData(ShipFixerResult.ShipFixedStuck)]
+    [InlineData(ShipFixerResult.ShipFixedLocked)]
+    internal void The_node_that_fixed_the_grid_speaks_for_it(ShipFixerResult result)
+    {
+        Assert.True(result.IsFixed());
+        Assert.Equal(result, ShipFixerCluster.Best(new[] { NotFound, Found(7, result) })?.Result);
+    }
+
     [Fact]
     public void A_refusal_wins_over_nodes_without_the_grid() =>
         Assert.Equal(
