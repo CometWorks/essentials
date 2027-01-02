@@ -49,6 +49,11 @@ KINDS = {
     "connector": ("ShipConnector", "Connector", "<Enabled>true</Enabled>"),
     "gear": ("LandingGear", "LargeBlockLandingGear", "<Enabled>true</Enabled>"),
     "plate": ("LandingGear", "LargeBlockMagneticPlate", "<Enabled>true</Enabled>"),
+    "cell_plate": (
+        "LandingGear",
+        "LargeBlockSmallMagneticPlate",
+        "<Enabled>true</Enabled>",
+    ),
     "small_reactor": ("Reactor", "SmallBlockSmallGenerator", "<Enabled>true</Enabled>"),
 }
 
@@ -90,6 +95,17 @@ class Grid:
     @property
     def cell_m(self) -> float:
         return world.GRID_SIZE_M[self.size]
+
+    def armor(self, cell, subtype: str | None = None, kind: str = "CubeBlock") -> None:
+        """Adds an armor block, or another block without a function"""
+        self._xml.append(
+            block(
+                kind,
+                subtype or world.ARMOR[self.size],
+                cell,
+                built_by=self.owner,
+            )
+        )
 
     def add(
         self,

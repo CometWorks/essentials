@@ -139,7 +139,7 @@ internal static class ShipFixerCommands
 
             WriteResponse(context, result);
 
-            if (result == ShipFixerResult.ShipFixed && !adminMode)
+            if (result.IsFixed() && !adminMode)
             {
                 Plugin.Instance.Log.Info($"Cooldown for Player {player.DisplayName} started!");
                 StartCommandCooldown(ShipFixerPlayerKey(context));
@@ -381,7 +381,7 @@ internal static class ShipFixerCommands
                     if (
                         playerCommand
                         && !adminMode
-                        && answer?.Result == ShipFixerResult.ShipFixed
+                        && answer?.Result.IsFixed() == true
                     )
                     {
                         StartCommandCooldown(callerKey);
@@ -635,6 +635,21 @@ internal static class ShipFixerCommands
                 break;
             case ShipFixerResult.ShipFixed:
                 context.Respond("Ship was fixed!");
+                break;
+            case ShipFixerResult.ShipFixedMoved:
+                context.Respond(
+                    "Ship was fixed! It was stuck, so it is at a free place nearby now."
+                );
+                break;
+            case ShipFixerResult.ShipFixedStuck:
+                context.Respond(
+                    "Ship was fixed, but it is still stuck: there is no free place nearby."
+                );
+                break;
+            case ShipFixerResult.ShipFixedLocked:
+                context.Respond(
+                    "Ship was fixed, but it is still stuck. Unlock its landing gear and connectors, then try again."
+                );
                 break;
             case ShipFixerResult.GridNotFound:
                 context.Respond("Grid not found");

@@ -421,8 +421,15 @@ public sealed class ShipFixerCore
             objectBuilders.Add(gridBuilder);
         }
 
-        if (moving && !links.Anchored && !Plugin.Instance.PluginConfig.ShipFixerAlwaysRespawnInPlace)
-            ShiftForSafeSpawn(grids, objectBuilders, safeZones);
+        var done = ShipFixerResult.ShipFixed;
+        if (!Plugin.Instance.PluginConfig.ShipFixerAlwaysRespawnInPlace)
+        {
+            var place = new ShipFixerPlace(grids);
+            if (!grids.Exists(grid => grid.IsStatic) && place.IsStuck())
+                done = MoveOut(place, links.Anchored, objectBuilders, safeZones);
+            else if (moving && !links.Anchored)
+                ShiftForSafeSpawn(grids, objectBuilders, safeZones);
+        }
 
         if (transferToIdentityId != 0)
             TransferOwnership(objectBuilders, transferToIdentityId);
@@ -466,7 +473,7 @@ public sealed class ShipFixerCore
             grid.DetectDisconnectsAfterFrame();
         }
 
-        return ShipFixerResult.ShipFixed;
+        return done;
     }
 
     // Builds the grids without adding them to the world; null when one of them failed
@@ -530,6 +537,30 @@ public sealed class ShipFixerCore
                 block.BuiltBy = identityId;
             }
         }
+    }
+
+    /// <summary>A ship inside another grid or the terrain would be stuck there again.</summary>
+    private static ShipFixerResult MoveOut(
+        ShipFixerPlace place,
+        bool anchored,
+        List<MyObjectBuilder_CubeGrid> objectBuilders,
+        ShipFixerSafeZones safeZones
+    )
+    {
+        if (anchored)
+            return ShipFixerResult.ShipFixedLocked;
+        if (
+            place.FindFree(Plugin.Instance.PluginConfig.ShipFixerSafeSearchRadius) is not { } offset
+        )
+            return ShipFixerResult.ShipFixedStuck;
+
+        ShiftBuilders(objectBuilders, offset);
+        safeZones.Shift(offset);
+        Plugin.Instance.Log.Info(
+            "Ship fixer moved a stuck grid group {0:F0} m to a free spot.",
+            offset.Length()
+        );
+        return ShipFixerResult.ShipFixedMoved;
     }
 
     /// <summary>

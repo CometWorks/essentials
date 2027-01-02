@@ -27,8 +27,13 @@ Version 1.1.3 and later need Space Engineers 1.211.018 or later.
   transfer`, `!ess admin fixship transfer` and `forcetransfer` also transfer
   ownership and PCU. Stations and slow ships keep their position; a ship faster
   than `ShipFixerSpeedThresholdMps` moves to a free spot nearby if its place is
-  taken, unless `ShipFixerAlwaysRespawnInPlace` is set. Pilots are always
-  ejected. Subgrids, connector locks and landing gear locks are restored in the
+  taken. A ship stuck in another grid or in the ground moves to the nearest free
+  spot within `ShipFixerSafeSearchRadius`. That spot is always outside of the
+  grids around it, with an open way out, and never in a safe zone the ship isn't
+  in already. A small grid in a hollow block of the ship, like a cart in a
+  passage, doesn't make it stuck. Without such a spot, or when the ship is locked to something, it
+  stays and the reply says so. `ShipFixerAlwaysRespawnInPlace` turns both moves
+  off. Pilots are always ejected. Subgrids, connector locks and landing gear locks are restored in the
   same tick, and a ship locked to something that isn't fixed keeps its place and
   speed. A Space Master or higher with admin mode on (Alt+F10) fixes any grid
   with one `!fixship`, without a cooldown.
