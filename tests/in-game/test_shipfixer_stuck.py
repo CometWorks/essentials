@@ -165,6 +165,28 @@ def test_a_ship_in_a_closed_room_stays_there(driver):
     assert math.dist(before, place(driver, "Guest")) < 0.1
 
 
+def test_a_ship_with_a_cart_in_its_passage_stays(driver):
+    """The cart is a grid of its own, in the ship's hollow blocks"""
+    ship = prefabs.Grid("Carrier", offset(AT, 0, 0, 200), static=False, slab=(0, 0, 0))
+    for z in range(5):
+        ship.armor((0, 0, z), "PassageSciFi", "Passage")
+    ship.add("battery", (0, 1, 2))
+    cart = prefabs.Grid(
+        "Cart",
+        offset(AT, -0.5, -0.5, 204.5),
+        static=False,
+        size="Small",
+        slab=(3, 3, 3),
+    )
+    spawn(driver, ship, cart)
+    time.sleep(1)
+    before = driver.snapshot()
+    assert fix(driver, "Carrier") == FIXED
+    after = driver.snapshot()
+    for name in ("Carrier#1", "Cart#1"):
+        assert math.dist(before.of(name).position, after.of(name).position) < 0.1
+
+
 def test_a_ship_without_a_free_place_stays(driver, parallel):
     """In a window between two rooms, both inside a closed hull"""
     driver.configure(ShipFixerInParallel=parallel, ShipFixerSafeSearchRadius=10)

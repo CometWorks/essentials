@@ -53,12 +53,17 @@ internal sealed class ShipFixerPlace
     /// Something goes through the ship: a ray along a row of its blocks, from the middle of the first cell to the middle
     /// of the last one, meets another grid or the terrain. This finds a thin pane between two blocks as well, and leaves
     /// out what the ship only touches. Landing gear counts down to its foot. The terrain has to get past the first and
-    /// the last block: it is uneven, and fills the gaps of the gear a ship stands on.
+    /// the last block: it is uneven, and fills the gaps of the gear a ship stands on. A small grid in a hollow block of
+    /// the ship, such as a cart in a passage, is on board.
     /// </summary>
     internal bool IsStuck()
     {
         List<MyVoxelBase> voxels = VoxelsIn(worldBox);
-        if (voxels.Count == 0 && !EntitiesIn(worldBox).Exists(IsOtherGrid))
+        var others = EntitiesIn(worldBox)
+            .Where(IsOtherGrid)
+            .Where(other => !IsOnBoard((MyCubeGrid)other))
+            .ToHashSet();
+        if (voxels.Count == 0 && others.Count == 0)
             return false;
 
         // Deep in the ground there is no surface to meet
@@ -90,7 +95,7 @@ internal sealed class ShipFixerPlace
                 Vector3D along = Vector3D.TransformNormal((Vector3D)axis, grid.WorldMatrix);
                 Vector3D from = grid.GridIntegerToWorld(first) - along * ToFoot(cells[first]);
                 Vector3D to = grid.GridIntegerToWorld(last) + along * ToFoot(cells[last]);
-                if (Meets(from, to, IsOtherGrid) || Meets(to, from, IsOtherGrid))
+                if (Meets(from, to, others.Contains) || Meets(to, from, others.Contains))
                     return true;
 
                 Vector3I inner = first;
@@ -113,6 +118,18 @@ internal sealed class ShipFixerPlace
         }
         return false;
     }
+
+    // Each of its blocks is in a cell of the ship
+    private bool IsOnBoard(MyCubeGrid other) =>
+        other
+            .GetBlocks()
+            .All(block =>
+            {
+                block.ComputeWorldCenter(out Vector3D middle);
+                return grids.Exists(grid =>
+                    grid.GetCubeBlock(grid.WorldToGridInteger(middle)) != null
+                );
+            });
 
     private static double ToFoot(MySlimBlock block) =>
         block.FatBlock is MyLandingGear ? block.CubeGrid.GridSize / 2 - TouchM : 0;
