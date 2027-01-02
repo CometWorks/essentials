@@ -2,6 +2,8 @@
 of it (SE-3526). These tests run the command as the server console and need no
 game client."""
 
+# ruff: noqa: F811 - tests take the imported fixtures as arguments of the same name
+
 from __future__ import annotations
 
 import itertools
