@@ -30,7 +30,8 @@ Version 1.1.3 and later need Space Engineers 1.211.018 or later.
   taken. A ship stuck in another grid or in the ground moves to the nearest free
   spot within `ShipFixerSafeSearchRadius`. That spot is always outside of the
   grids around it, with an open way out, and never in a safe zone the ship isn't
-  in already. Without such a spot, or when the ship is locked to something, it
+  in already. A small grid in a hollow block of the ship, like a cart in a
+  passage, doesn't make it stuck. Without such a spot, or when the ship is locked to something, it
   stays and the reply says so. `ShipFixerAlwaysRespawnInPlace` turns both moves
   off. Pilots are always ejected. Subgrids, connector locks and landing gear locks are restored in the
   same tick, and a ship locked to something that isn't fixed keeps its place and
