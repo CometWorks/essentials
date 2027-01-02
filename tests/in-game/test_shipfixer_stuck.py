@@ -13,7 +13,6 @@ import time
 import links
 import prefabs
 import pytest
-import world
 from session import offset
 from test_shipfixer_links import (  # noqa: F401 - fixtures
     driver,
